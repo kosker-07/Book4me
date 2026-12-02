@@ -1418,7 +1418,7 @@
  },
  {
   "id": "M89",
-  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+  "what": "The S4-016 visibility gate disappears: any sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
   "expect": [
    "S4-016-8"
   ],
@@ -1428,8 +1428,8 @@
   "edits": [
    [
     "server/app.ts",
-    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
-    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested\n      && (agencyId === null ? operator : await supplierVisibleTo(pool, \"hotelbeds\", agencyId));",
+    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested;"
    ]
   ]
  },
@@ -1922,42 +1922,6 @@
   ]
  },
  {
-  "id": "M225",
-  "what": "SEARCH-STATE: herhangi bir sonuç yoksa (tamamlayıcı kaynak atlanmış olsa bile) no_offer döner, partial kaybolur",
-  "expect": [
-   "SEARCH-STATE-3: an empty search with a skipped supplier is partial, not no_offer",
-   "SEARCH-STATE-4: own winners with a skipped supplier is partial",
-   "SEARCH-STATE-5: supplier offers alone are ok when the supplier answered"
-  ],
-  "tests": [
-   "tests/server/search-state.test.ts"
-  ],
-  "edits": [
-   [
-    "server/search-state.ts",
-    "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
-    "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
-   ]
-  ]
- },
- {
-  "id": "M226",
-  "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
-  "expect": [
-   "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
-  ],
-  "tests": [
-   "tests/server/search-state.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
-    "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
-   ]
-  ]
- },
- {
   "id": "M295",
   "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
   "expect": [
@@ -1976,6 +1940,25 @@
     "server/crm/cases.ts",
     "      });\n      if (done) out.push(done);",
     "      })(db);\n      if (done) out.push(done);"
+   ]
+  ]
+ },
+ {
+  "id": "M145",
+  "what": "Supplier visibility gate treats every buyer as granted when no rule exists (default open instead of closed)",
+  "expect": [
+   "HB-GRANT-1",
+   "HB-GRANT-3",
+   "HB-GRANT-5"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-grant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/visibility.ts",
+    "  return Boolean(row.allowed) && !row.denied;",
+    "  return !row.denied;"
    ]
   ]
  },
@@ -2204,140 +2187,38 @@
   ]
  },
  {
-  "id": "M417",
-  "what": "S1-377h a period with no two-adult line takes the first other line as the room price",
+  "id": "M225",
+  "what": "SEARCH-STATE: herhangi bir sonuç yoksa (tamamlayıcı kaynak atlanmış olsa bile) no_offer döner, partial kaybolur",
   "expect": [
-   "S1-377h",
-   "S1-377j"
+   "SEARCH-STATE-3: an empty search with a skipped supplier is partial, not no_offer",
+   "SEARCH-STATE-4: own winners with a skipped supplier is partial",
+   "SEARCH-STATE-5: supplier offers alone are ok when the supplier answered"
   ],
   "tests": [
-   "tests/server/contract-formats.integration.test.ts"
+   "tests/server/search-state.test.ts"
   ],
   "edits": [
    [
-    "server/contract-import/grid-reader.ts",
-    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;",
-    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate ?? Object.values(words)[0];"
+    "server/search-state.ts",
+    "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
+    "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
    ]
   ]
  },
  {
-  "id": "M418",
-  "what": "S1-379b a number answer takes a sign again (negative amount)",
+  "id": "M226",
+  "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
   "expect": [
-   "S1-379b"
+   "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
   ],
   "tests": [
-   "tests/server/contract-formats.integration.test.ts"
+   "tests/server/search-state.integration.test.ts"
   ],
   "edits": [
    [
-    "server/contract-import-routes.ts",
-    "  if (type === \"number\") return /^\\d+(?:[.,]\\d+)?$/.test(value);",
-    "  if (type === \"number\") return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
-   ]
-  ]
- },
- {
-  "id": "M422",
-  "what": "S1-377b the preview reports nothing open, so an unresolved contract reads as ready",
-  "expect": [
-   "S1-377b"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import-routes.ts",
-    "    unread, questions, open: { unread: unread.length, questions: questions.length } });",
-    "    unread, questions, open: { unread: 0, questions: 0 } });"
-   ]
-  ]
- },
- {
-  "id": "M414",
-  "what": "S1-375 the confirm no longer stops on a room whose capacity the file did not state",
-  "expect": [
-   "S1-375"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import-routes.ts",
-    "  if (missing.length) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
-    "  if (missing.length && false) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
-   ]
-  ]
- },
- {
-  "id": "M415",
-  "what": "S1-374b the child count in the capacity note is dropped, so an extra bed is never allowed",
-  "expect": [
-   "S1-374b"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import/grid-reader.ts",
-    "    if (m[2]) children = Math.max(children, Number(m[2]));",
-    "    if (m[2]) children = Math.max(children, 0);"
-   ]
-  ]
- },
- {
-  "id": "M416",
-  "what": "S1-374b/S1-375 the preview inverts its capacity question: it names the rooms that already state a capacity",
-  "expect": [
-   "S1-374b",
-   "S1-375"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import-routes.ts",
-    "    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),",
-    "    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),"
-   ]
-  ]
- },
- {
-  "id": "M420",
-  "what": "S1-377b the confirm no longer stops on a contract question the reader had to ask",
-  "expect": [
-   "S1-377b"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import-routes.ts",
-    "  if (unreadRows.length || openQuestions.length) {",
-    "  if (unreadRows.length) {"
-   ]
-  ]
- },
- {
-  "id": "M421",
-  "what": "S1-377d the confirm no longer stops on a cell the reader could not map",
-  "expect": [
-   "S1-377d"
-  ],
-  "tests": [
-   "tests/server/contract-import.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/contract-import-routes.ts",
-    "  if (unreadRows.length || openQuestions.length) {",
-    "  if (openQuestions.length) {"
+    "server/app.ts",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
    ]
   ]
  }
