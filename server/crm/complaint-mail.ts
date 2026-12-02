@@ -131,10 +131,21 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
   return { status: "case_created", caseId: created.case_id, matchKind: match.kind };
 }
 
+const senderIsVerified = async (db: Db, senderAddress: string): Promise<boolean> => {
+  const from = normalize(senderAddress);
+  const row = (await db.query(
+    `SELECT 1 FROM bookings b WHERE lower(b.guest_email) = $1
+      UNION
+      SELECT 1 FROM users u WHERE lower(u.email) = $1
+      LIMIT 1`, [from])).rows[0];
+  return !!row;
+};
+
 export async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[], senderAddress?: string): Promise<RouteResult> {
+  const verified = senderAddress ? await senderIsVerified(db, senderAddress) : false;
   await db.query(
-    `INSERT INTO crm_mail_triage(inbox_id, reason, candidates, sender_address) VALUES ($1,$2,$3::jsonb,$4)
+    `INSERT INTO crm_mail_triage(inbox_id, reason, candidates, sender_address, sender_verified) VALUES ($1,$2,$3::jsonb,$4,$5)
      ON CONFLICT (inbox_id) DO NOTHING`,
-    [inboxId, reason, JSON.stringify(candidates), senderAddress ?? null]);
+    [inboxId, reason, JSON.stringify(candidates), senderAddress ?? null, verified]);
   return { status: "triage", reason, candidates };
 }

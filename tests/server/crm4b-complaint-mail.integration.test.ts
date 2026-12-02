@@ -309,3 +309,29 @@ test("S1-186n explicit reference excluded by tenant scope goes to reference_not_
   const [row] = await triageRows();
   assert.equal(row.reason, "reference_not_authorized");
 });
+
+test("S1-186o triage records sender_verified=true for a known guest sender", { skip }, async () => {
+  const w = await world();
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 200, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "Something went wrong." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "unmatched", "dates are outside the stay window so nothing is auto-linked");
+  const [row] = await triageRows();
+  assert.equal(row.sender_address, "ada@guest.test");
+  assert.equal(row.sender_verified, true, "a known guest sender is verified on triage");
+  assert.equal((await caseRows()).length, 0);
+});
+
+test("S1-186p triage records sender_verified=false for an unknown sender", { skip }, async () => {
+  const w = await world();
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "stranger@elsewhere.test", subject: "Complaint", body: "Something went wrong." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "unmatched");
+  const [row] = await triageRows();
+  assert.equal(row.sender_address, "stranger@elsewhere.test");
+  assert.equal(row.sender_verified, false, "a stranger sender is not verified on triage");
+  assert.equal((await caseRows()).length, 0);
+});
