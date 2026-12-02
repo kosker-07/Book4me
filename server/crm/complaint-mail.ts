@@ -25,7 +25,7 @@ export type RouteResult =
   | { status: "ignored" };
 
 interface MailRow {
-  id: string; from_address: string; subject: string; text_body: string | null; received_at: Date;
+  id: string; from_address: string; subject: string; sender_verified: boolean; text_body: string | null; received_at: Date;
 }
 
 const normalize = (s: string) => s.trim().toLowerCase();
@@ -36,7 +36,7 @@ const buyerOf = (row: { agency_id: string; agency_type: string; parent_agency_id
 
 export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: string | null): Promise<RouteResult> {
   const mail: MailRow | undefined = (await db.query(
-    `SELECT id, from_address, subject, COALESCE(text_body, '') AS text_body, received_at
+    `SELECT id, from_address, subject, sender_verified, COALESCE(text_body, '') AS text_body, received_at
        FROM email_inbox WHERE id = $1`, [inboxId])).rows[0];
   if (!mail) return { status: "ignored" };
 
@@ -46,6 +46,13 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
   const from = normalize(mail.from_address);
   const haystack = `${mail.subject}\n${mail.text_body ?? ""}`;
   const reference = BOOKING_NO_RE.exec(haystack)?.[0];
+
+  // Sender verification gate (S1-186o/p): an unverified sender is never linked automatically, on neither the
+  // reference pass nor the sender+dates pass. The authenticated signal is persisted on email_inbox by
+  // handleInbound(); here it is enforced before either linking path can open a case.
+  if (!mail.sender_verified) {
+    return triage(db, inboxId, reference ? "reference_not_authorized" : "unmatched", [], mail.from_address);
+  }
 
   let match: { bookingId: string; kind: "reference" | "sender_dates" } | null = null;
 
@@ -131,7 +138,7 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
   return { status: "case_created", caseId: created.case_id, matchKind: match.kind };
 }
 
-const senderIsVerified = async (db: Db, senderAddress: string): Promise<boolean> => {
+export const senderIsVerified = async (db: Db, senderAddress: string): Promise<boolean> => {
   const from = normalize(senderAddress);
   const row = (await db.query(
     `SELECT 1 FROM bookings b WHERE lower(b.guest_email) = $1

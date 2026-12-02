@@ -72,12 +72,12 @@ async function booking(o: {
   return { id: b, bookingNo };
 }
 
-async function inbox(o: { from: string; subject: string; body: string; daysAgo?: number }) {
+async function inbox(o: { from: string; subject: string; body: string; daysAgo?: number; verified?: boolean }) {
   const id = randomUUID();
   await pool.query(
-    `INSERT INTO email_inbox(id,tenant_id,provider_email_id,to_address,from_address,subject,text_body,body_status,received_at)
-     VALUES ($1,NULL,$2,'support@bed4book.test',$3,$4,$5,'fetched', now() - ($6::int * interval '1 day'))`,
-    [id, "prov-" + id, o.from, o.subject, o.body, o.daysAgo ?? 0]);
+    `INSERT INTO email_inbox(id,tenant_id,provider_email_id,to_address,from_address,subject,text_body,body_status,received_at,sender_verified)
+     VALUES ($1,NULL,$2,'support@bed4book.test',$3,$4,$5,'fetched', now() - ($6::int * interval '1 day'), $7)`,
+    [id, "prov-" + id, o.from, o.subject, o.body, o.daysAgo ?? 0, o.verified ?? false]);
   return id;
 }
 
@@ -90,7 +90,8 @@ test("S1-186a booking reference in the subject opens a case on that booking", { 
   const mail = await inbox({
     from: "ada@guest.test",
     subject: `Complaint about stay ${b.bookingNo}`,
-    body: "The room was not clean on arrival."
+    body: "The room was not clean on arrival.",
+    verified: true
   });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "case_created", JSON.stringify(result));
@@ -108,7 +109,7 @@ test("S1-186a booking reference in the subject opens a case on that booking", { 
 test("S1-186b booking reference in the body is matched too", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -5, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: "Re: our holiday", body: `Booking ${b.bookingNo} — the pool was closed.` });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Re: our holiday", body: `Booking ${b.bookingNo} — the pool was closed.`, verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "case_created", JSON.stringify(result));
   assert.equal((await caseRows())[0].booking_id, b.id);
@@ -117,7 +118,7 @@ test("S1-186b booking reference in the body is matched too", { skip }, async () 
 test("S1-186c no reference: sender address plus stay dates match one booking", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work." });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work.", verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "case_created", JSON.stringify(result));
   assert.equal(result.matchKind, "sender_dates");
@@ -142,7 +143,7 @@ test("S1-186e two possible bookings for the same sender and dates go to triage",
   const w = await world();
   await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
   await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 20, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "The transfer was late." });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "The transfer was late.", verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "ambiguous");
@@ -165,7 +166,7 @@ test("S1-186f M130: a reference the sender is not entitled to is never linked", 
 test("S1-186g the same mail is processed once and returns the same case", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Late check-in." });
+  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Late check-in.", verified: true });
   const first = await routeComplaintMail(pool, mail);
   const second = await routeComplaintMail(pool, mail);
   assert.equal(first.status, "case_created");
@@ -181,7 +182,8 @@ test("S1-186h real-format B4B- reference in mixed case opens the case", { skip }
   const mail = await inbox({
     from: "ada@guest.test",
     subject: `Re: ${b.bookingNo.toLowerCase()}`,
-    body: "The beach shuttle left without us."
+    body: "The beach shuttle left without us.",
+    verified: true
   });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "case_created", JSON.stringify(result));
@@ -240,7 +242,7 @@ test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {
 test("S1-186k a failed case-event write leaves no orphan case behind", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Noise every night." });
+  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Noise every night.", verified: true });
   const failingDb = {
     query: (sql: string, params?: any[]) =>
       /\bcrm_case_events\b/i.test(sql) ? Promise.reject(new Error("event write failed")) : pool.query(sql, params)
@@ -254,7 +256,7 @@ test("S1-186j a booking without a hotel goes to triage and never crashes", { ski
   await pool.query("ALTER TABLE bookings ALTER COLUMN hotel_id DROP NOT NULL");
   try {
     const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test", hotelId: null });
-    const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Airport transfer never arrived." });
+    const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Airport transfer never arrived.", verified: true });
     const result = await routeComplaintMail(pool, mail);
     assert.equal(result.status, "triage", JSON.stringify(result));
     assert.equal(result.reason, "no_owner");
@@ -274,7 +276,8 @@ test("S1-186l hotel-owner tenant can route a case on its hotel's booking by refe
   const mail = await inbox({
     from: "ada@guest.test",
     subject: `Complaint about stay ${b.bookingNo}`,
-    body: "The room was not clean on arrival."
+    body: "The room was not clean on arrival.",
+    verified: true
   });
   const result = await routeComplaintMail(pool, mail, w.dmcB);
   assert.equal(result.status, "case_created", JSON.stringify(result));
@@ -290,7 +293,7 @@ test("S1-186l hotel-owner tenant can route a case on its hotel's booking by refe
 test("S1-186m hotel-owner tenant can route a case by sender and stay dates", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work." });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work.", verified: true });
   const result = await routeComplaintMail(pool, mail, w.dmcB);
   assert.equal(result.status, "case_created", JSON.stringify(result));
   assert.equal(result.matchKind, "sender_dates");
@@ -301,7 +304,7 @@ test("S1-186m hotel-owner tenant can route a case by sender and stay dates", { s
 test("S1-186n explicit reference excluded by tenant scope goes to reference_not_authorized triage", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: `About ${b.bookingNo}`, body: "Refund please." });
+  const mail = await inbox({ from: "ada@guest.test", subject: `About ${b.bookingNo}`, body: "Refund please.", verified: true });
   const result = await routeComplaintMail(pool, mail, "00000000-0000-0000-0000-000000000000");
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "reference_not_authorized");
@@ -313,7 +316,7 @@ test("S1-186n explicit reference excluded by tenant scope goes to reference_not_
 test("S1-186o triage records sender_verified=true for a known guest sender", { skip }, async () => {
   const w = await world();
   await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 200, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "Something went wrong." });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "Something went wrong.", verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "unmatched", "dates are outside the stay window so nothing is auto-linked");

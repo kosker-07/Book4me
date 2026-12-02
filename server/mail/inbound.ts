@@ -6,7 +6,7 @@ import { queuePlatformInbox } from "../ai/jobs";
 import { functionForAddress } from "./addresses";
 import { fetchReceivedEmail, ReceivedEmail } from "./provider";
 import type { Db } from "./outbox";
-import { routeComplaintMail, triage } from "../crm/complaint-mail";
+import { routeComplaintMail, senderIsVerified, triage } from "../crm/complaint-mail";
 
 const ATTACHMENT_FUNCTIONS = new Set(["contracts", "accounting"]);
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -42,6 +42,10 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
     [tenantId, d.email_id, d.message_id ?? null, to, String(d.from).slice(0, 320), String(d.subject ?? "").slice(0, 500), fn])).rows[0];
   if (!row) return { stored: true, deduplicated: true };
+  // Persist the authenticated sender signal on the inbound mail so routeComplaintMail can enforce it
+  // before either automatic linking path (S1-186o/p).
+  const verified = await senderIsVerified(deps.db, String(d.from).slice(0, 320));
+  await deps.db.query("UPDATE email_inbox SET sender_verified = $1 WHERE id = $2", [verified, row.id]);
   try {
     const email = await (deps.fetchEmail ?? fetchReceivedEmail)(deps.apiKey, d.email_id);
     await deps.db.query("UPDATE email_inbox SET text_body = $2, html = $3, message_id = COALESCE(message_id, $4), body_status = 'fetched' WHERE id = $1", [row.id, email.text, email.html, email.messageId]);
