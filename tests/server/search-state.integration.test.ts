@@ -134,6 +134,9 @@ test("SEARCH-STATE-I2: a stay without a contract answers no_offer", { skip }, as
 });
 
 test("SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped", { skip }, async () => {
+  // HB-GRANT (#527): a scoped supplier search is closed until the operator opens that scope, so this
+  // fixture needs the grant before supplier_test is actually asked (otherwise the source is never attempted).
+  await db.query("INSERT INTO marketplace_distribution_rules(supplier, buyer_agency_id, effect, active) VALUES('hotelbeds',$1,'allow',true)", [subAgency]);
   const r = await request("POST", PATH, operator, searchBody({ agencyId: subAgency, supplier_test: "hotelbeds" }));
   assert.equal(r.status, 200, r.raw);
   assert.equal(r.body.results.length, 1, "own results are kept when the supplier is skipped");
