@@ -558,7 +558,9 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
   const priceSent = typeof price !== "undefined";
   const allotmentSent = typeof allotment !== "undefined";
-  if (!priceSent && !allotmentSent) throw httpError(400, "NOTHING_TO_UPDATE");
+  const releaseSent = typeof releaseDays !== "undefined";
+  const minStaySent = typeof minStay !== "undefined";
+  if (!priceSent && !allotmentSent && !releaseSent && !minStaySent) throw httpError(400, "NOTHING_TO_UPDATE");
   if (allotmentSent && (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000))
     throw httpError(400, "INVALID_ALLOTMENT");
   // S1-351: release / min stay are optional per write; omitted keeps the stored value (never resets).
