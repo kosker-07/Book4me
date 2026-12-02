@@ -114,7 +114,7 @@ export function priceCandidate(
   };
   const byRoom = c.nights.some(n => n.roomNetPrices);
   const nightSellMinor = c.nights.map(n => n.roomNetPrices ? n.roomNetPrices.reduce((s: number, v) => s + sellOf(v), 0) : sellOf(n.netPrice));
-  const supplementMinor = (c.nightSupplementMinor ?? []).map(s => sellOf(s));
+  const supplementMinor = (c.nightSupplementMinor ?? []).map(s => nightlySellMinor(s, c.markup, digits) + platformFeeMinor(s, c.platformFeePercent ?? 0, digits));
   const totalMinor = nightSellMinor.reduce((s: number, v: number) => s + v, 0) * (byRoom ? 1 : rooms) + supplementMinor.reduce((s: number, v: number) => s + v, 0);
   const rate = c.currency === "EUR" ? 1 : eurPerUnit.get(c.currency);
   const eurCents = rate === undefined || !(rate > 0) ? null : Math.round((totalMinor * rate * 100) / 10 ** digits);

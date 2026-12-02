@@ -879,7 +879,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     return suppTotalMinor;
   });
   
-  const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
+  const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null; suppSell: number }[] = [];
   for (let i = 0; i < nightsList.length; i++) {
     const date = nightsList[i]!;
     const updated = await client.query(
@@ -900,21 +900,31 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
     // For classic pricing, sellMinor is per-room; for per-room pricing, it's sum of all rooms
-    const sellMinor = (perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date) * rooms);
+    const sellMinor = (perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date));
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppSell = nightlySellMinor(supplementPerNight[i] ?? 0, sale.markup, digits) + platformFeeMinor(supplementPerNight[i] ?? 0, sale.platformFeePercent, digits);
-    const totalSellMinor = baseSell + suppSell;
+    const suppNet = offer ? applyOfferToNet(supplementPerNight[i] ?? 0, date, offer) : (supplementPerNight[i] ?? 0);
+    const suppSell = nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
     
-    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: totalSellMinor, perRoom });
+    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
   }
   
-  const totalMinor = nights.reduce((s, n) => s + n.sellMinor, 0);
+  const totalMinor = nights.reduce((s, n, i) => s + n.sellMinor * (n.perRoom ? 1 : rooms) + n.suppSell, 0);
   if (totalMinor !== expectedTotalMinor) throw httpError(409, "PRICE_CHANGED");
-  for (const night of nights) for (const [roomNo, n] of (night.perRoom
-      ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, priced, night.date), rooms: 1 }] as const)
-      : [[1, { ...night, rooms }] as const])) {
+  for (const night of nights) {
+    const suppSell = night.suppSell;
+    for (const [roomNo, n] of (night.perRoom
+        ? night.perRoom.map((net, i) => {
+            const base = saleNightMinor(net, priced, night.date);
+            const suppForRoom = i === 0 ? suppSell : 0;
+            return [i + 1, { ...night, netMinor: net, sellMinor: base + suppForRoom, rooms: 1 }] as const;
+          })
+        : Array.from({ length: rooms }, (_, i) => {
+            const base = saleNightMinor(night.netMinor, priced, night.date);
+            const suppForRoom = i === 0 ? suppSell : 0;
+            return [i + 1, { ...night, netMinor: night.netMinor, sellMinor: base + suppForRoom, rooms: 1 }] as const;
+          }))) {
     const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer) : n.netMinor;
     const breakdown = sale.source === "distribution_rule"
       ? priceMarketplaceChain(discountedNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
@@ -933,6 +943,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
        breakdown ? formatMinor(breakdown.buyerMarkupMinor, digits) : null,
        sale.source === "publication" ? sale.platformFeePercent : null,
        sale.source === "publication" ? formatMinor(platformFeeMinor(discountedNet, sale.platformFeePercent, digits), digits) : null, roomNo]);
+    }
   }
   return totalMinor;
 }
@@ -981,7 +992,8 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppSell = nightlySellMinor(supplementPerNight[i] ?? 0, sale.markup, sale.minorUnits) + platformFeeMinor(supplementPerNight[i] ?? 0, sale.platformFeePercent, sale.minorUnits);
+    const suppNet = offer ? applyOfferToNet(supplementPerNight[i] ?? 0, r.stay_date, offer) : (supplementPerNight[i] ?? 0);
+    const suppSell = nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
   
