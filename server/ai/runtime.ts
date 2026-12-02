@@ -31,7 +31,13 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
   const exportCards: ExportCard[] = [];
-  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, files: exportCards.length ? exportCards : undefined, ...(error ? { error } : {}) }; };
+  let exportError: string | undefined;
+  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => {
+    const reason = error ?? exportError;
+    await store.finishRun(runId, status, reason);
+    await log("run." + status, reason ? { error: reason } : {});
+    return { runId, status, text, approvals, ...(exportCards.length ? { files: exportCards } : {}), ...(reason ? { error: reason } : {}) };
+  };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
@@ -71,14 +77,17 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
         try {
           const out = await tool.run(call.input, ctx);
           await log("tool.ran", { name: tool.name });
-          // Check if the tool returned an export card (exportReport tool returns JSON with downloadUrl)
-          try {
-            const parsed = JSON.parse(out);
-            if (parsed && typeof parsed === "object" && parsed.downloadUrl && parsed.format && typeof parsed.rowCount === "number") {
-              exportCards.push(parsed as ExportCard);
+          // The assistant hands a report back as a file card; keep the card so the ask response can draw it.
+          if (call.name === "exportReport") {
+            try {
+              const parsed = JSON.parse(out);
+              if (parsed && typeof parsed === "object") {
+                if (typeof parsed.error === "string") exportError = parsed.error;
+                else if (typeof parsed.downloadUrl === "string") exportCards.push(parsed as ExportCard);
+              }
+            } catch {
+              // Not the card JSON: nothing to hand back.
             }
-          } catch {
-            // Not JSON or not an export card, ignore
           }
           results.push({ type: "tool_result", tool_use_id: call.id, content: out.slice(0, 8000) });
         } catch (e) {

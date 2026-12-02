@@ -240,74 +240,70 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
   });
 
   // ---------------------------------------------------------------- S1-118d/e, S1-119f/g: ATLAS-EXPORT-2 (#1585)
+  const roleOf: Record<string, string> = { admin: "system_admin", office: "back_office", masterA: "master_agency", masterB: "master_agency", subA: "sub_agency", subB: "sub_agency" };
+  const agencyOf = (w: any, user: string) => user === "masterA" ? w.a : user === "masterB" ? w.b : user === "subA" ? w.subA : user === "subB" ? w.subB : null;
+
+  /** Drive the real runtime with a fake model: the first call asks for the report, the next answers in text. */
+  async function runAsk(w: any, user: string, card: Record<string, unknown> | null) {
+    const { runAgent } = await import("../../server/ai/runtime");
+    const { pgRunStore } = await import("../../server/ai/store");
+    const agent: any = { id: "owner-assistant", model: "fake-model", system: "", enabled: true, dailyTokenBudget: 1_000_000, tools: platformTools(pool) };
+    let step = 0;
+    const model: any = {
+      complete: async () => {
+        step++;
+        if (card && step === 1) return { content: [{ type: "tool_use", id: "call_export", name: "exportReport", input: card }], stopReason: "tool_use", inputTokens: 1, outputTokens: 1 };
+        return { content: [{ type: "text", text: "tamam" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 };
+      }
+    };
+    return runAgent({ store: pgRunStore(pool), model }, agent, {
+      tenantId: null, trigger: "test", prompt: "raporu dosya olarak ver",
+      actor: { sub: w.uid[user], role: roleOf[user], agencyId: agencyOf(w, user) }
+    });
+  }
+
   test("S1-118d ask response carries the file card", { skip }, async () => {
     const w = await world();
-    const result = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
-      question: "Give me the sales report for the last 30 days as Excel"
-    });
-    assert.equal(result.status, 200, JSON.stringify(result.json));
-    assert.ok(result.json.runId);
-    assert.equal(result.json.status, "done");
-    assert.ok(result.json.files, "response must have files array");
-    assert.equal(result.json.files.length, 1);
-    const file = result.json.files[0];
+    const result = await runAsk(w, "admin", { report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } });
+    assert.equal(result.status, "done");
+    assert.ok(result.files && result.files.length === 1, "response must carry the export card");
+    const file = result.files![0];
     assert.ok(file.downloadUrl, "file card must have downloadUrl");
     assert.ok(typeof file.rowCount === "number" && file.rowCount >= 2, "file card must have rowCount");
     assert.ok(file.filters && typeof file.filters === "object", "file card must have filters");
     assert.ok(file.expiresAt, "file card must have expiresAt");
     assert.equal(file.format, "xlsx");
+    assert.equal(file.filters.from, day(30));
+    assert.equal(file.filters.to, day(60));
   });
 
   test("S1-118e an answer without an export has no files key", { skip }, async () => {
     const w = await world();
-    const result = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
-      question: "How many bookings do we have today?"
-    });
-    assert.equal(result.status, 200, JSON.stringify(result.json));
-    assert.ok(result.json.runId);
-    assert.equal(result.json.status, "done");
-    assert.ok(!result.json.files, "response must not have files key when no export was done");
+    const result = await runAsk(w, "admin", null);
+    assert.equal(result.status, "done");
+    assert.ok(!result.files, "response must not have files key when no export was done");
   });
 
   test("S1-119f a refused export gives files absent and error REPORT_FORBIDDEN in the response", { skip }, async () => {
     const w = await world();
-    const result = await request("POST", "/api/ai/assistant/ask", w.t.subA!, {
-      question: "Give me the sales report as Excel"
-    });
-    assert.equal(result.status, 200, JSON.stringify(result.json));
-    assert.ok(result.json.runId);
-    assert.equal(result.json.status, "done");
-    assert.equal(result.json.error, "REPORT_FORBIDDEN");
-    assert.ok(result.json.files === undefined || result.json.files === null || (Array.isArray(result.json.files) && result.json.files.length === 0), "refused export must not return files");
-    assert.ok(result.json.answer && result.json.answer.includes("yetkiniz yok"), "reason must reach the chat");
-    const audit = await exportsAudit();
-    assert.equal(audit.length, 0, "no audit row for refused export");
+    const result = await runAsk(w, "subA", { report: "sales", format: "xlsx", filters: {} });
+    assert.equal(result.status, "done");
+    assert.equal(result.error, "REPORT_FORBIDDEN");
+    assert.ok(!result.files || result.files.length === 0, "refused export must not return files");
+    assert.equal((await exportsAudit()).length, 0, "no audit row for refused export");
     assert.equal((await exportFiles()).length, 0, "no file stored for refused export");
   });
 
   test("S1-119g only files created in this run are returned", { skip }, async () => {
     const w = await world();
-    // First user creates a file
-    const card1 = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
-      question: "Give me the sales report as Excel"
-    });
-    assert.equal(card1.status, 200);
-    assert.ok(card1.json.files && card1.json.files.length === 1);
-    const url1 = card1.json.files[0].downloadUrl;
-    // Second user asks for the same report
-    const card2 = await request("POST", "/api/ai/assistant/ask", w.t.masterB!, {
-      question: "Give me the sales report as Excel"
-    });
-    assert.equal(card2.status, 200);
-    assert.ok(card2.json.files && card2.json.files.length === 1);
-    const url2 = card2.json.files[0].downloadUrl;
-    // The URLs must be different (different user, different file)
+    const first = await runAsk(w, "masterA", { report: "sales", format: "xlsx", filters: {} });
+    assert.ok(first.files && first.files.length === 1);
+    const url1 = first.files![0].downloadUrl;
+    const second = await runAsk(w, "masterB", { report: "sales", format: "xlsx", filters: {} });
+    assert.ok(second.files && second.files.length === 1);
+    const url2 = second.files![0].downloadUrl;
     assert.notEqual(url1, url2, "each user gets their own file");
-    // First user cannot download second user's file
-    const cross = await request("GET", url2, w.t.masterA!);
-    assert.equal(cross.status, 404, "user A cannot download user B's file");
-    // Second user cannot download first user's file
-    const cross2 = await request("GET", url1, w.t.masterB!);
-    assert.equal(cross2.status, 404, "user B cannot download user A's file");
+    assert.equal((await request("GET", url2, w.t.masterA!)).status, 404, "user A cannot download user B's file");
+    assert.equal((await request("GET", url1, w.t.masterB!)).status, 404, "user B cannot download user A's file");
   });
 

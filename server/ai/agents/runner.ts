@@ -43,6 +43,6 @@ export async function runPlatformAgent(
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
   return runAgent({ store: pgRunStore(db), model }, agent, {
-    tenantId: null, trigger: input.trigger, prompt: input.prompt,
+    tenantId: null, trigger: input.trigger, prompt: input.prompt, ...(input.actor ? { actor: input.actor } : {}),
   });
 }
