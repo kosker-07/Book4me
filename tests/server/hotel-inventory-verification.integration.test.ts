@@ -363,6 +363,21 @@ test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, no
   assert.equal(after, before, "nothing written");
 });
 
+test("S1-021x calendar price-only on a new date writes allotment 0 instead of NULL", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const d4 = day(43);
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d4, dateTo: d4, price: 150 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const row = (await pool.query("SELECT price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, d4])).rows[0];
+  assert.ok(row, "new date written");
+  assert.equal(row.price, "150.00", "price written");
+  assert.equal(row.allotment, 0, "allotment defaults to 0, not NULL");
+});
+
 // ================================================================ T06 — Concurrent reservations
 test("T06 concurrent reservations: 100 requests vs 5 units, max 5 allocated", { skip }, async () => {
   const { t, M1, SA } = await setupTwoDMCs();

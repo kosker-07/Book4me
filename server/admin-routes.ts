@@ -610,7 +610,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     const written = await client.query(
       combinations
         ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment), $6::jsonb
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), $6::jsonb
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            LEFT JOIN LATERAL (
@@ -623,7 +623,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment)
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            LEFT JOIN LATERAL (
