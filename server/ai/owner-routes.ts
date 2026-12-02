@@ -4,6 +4,7 @@ import {authenticate,type AuthedRequest} from "../http";
 import {ownerCommandAttested} from "./atlas-policy";
 import {runPlatformAgent} from "./agents/runner";
 import type {ModelClient} from "./model";
+import {recordConversationTurn} from "./conversations";
 export const ownerAssistantRouter=Router();
 // Test seam: the real route uses the configured provider. Tests replace it to drive the tool loop without a network call.
 let ownerCommandModel: ModelClient | null = null;
@@ -21,6 +22,9 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
     const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()},modelOptions());
+    if(result.runId)
+      await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
+        channel:"chat",runId:result.runId,text:question.trim()});
     res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });
