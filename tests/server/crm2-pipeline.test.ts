@@ -353,6 +353,39 @@ test("S1-182: a negative, non-numeric or over-range value and an unknown currenc
   assert.deepEqual(afterRow, before, "a refused value patch changes nothing");
 });
 
+test("S1-182: an amount without a currency is refused", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const noCurrency = await create(token, { value: 100 });
+  assert.equal(noCurrency.status, 400, JSON.stringify(noCurrency.body));
+  assert.equal(noCurrency.body.error, "INVALID_OPPORTUNITY");
+
+  const created = await create(token, { value: 500, currency: "TRY" });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const before = (await pool.query("SELECT value, currency FROM crm_opportunities WHERE id=$1", [created.body.id])).rows[0];
+  const cleared = await call("PATCH", `/api/crm/opportunities/${created.body.id}`, { currency: null }, token);
+  assert.equal(cleared.status, 400, JSON.stringify(cleared.body));
+  assert.equal(cleared.body.error, "INVALID_OPPORTUNITY");
+  const after = (await pool.query("SELECT value, currency FROM crm_opportunities WHERE id=$1", [created.body.id])).rows[0];
+  assert.deepEqual(after, before, "a refused currency clear leaves the row untouched");
+});
+
+test("S1-182: decimals follow the currency's minor units", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const jpy = await create(token, { value: 1.5, currency: "JPY" });
+  assert.equal(jpy.status, 400, JSON.stringify(jpy.body));
+  assert.equal(jpy.body.error, "INVALID_OPPORTUNITY");
+  const eur = await create(token, { value: 1.234, currency: "EUR" });
+  assert.equal(eur.status, 400, JSON.stringify(eur.body));
+  assert.equal(eur.body.error, "INVALID_OPPORTUNITY");
+
+  const kwd = await create(token, { value: 1.234, currency: "KWD" });
+  assert.equal(kwd.status, 201, JSON.stringify(kwd.body));
+  assert.equal(Number(kwd.body.value), 1.234);
+  assert.equal(kwd.body.currency, "KWD");
+  const row = (await pool.query("SELECT value FROM crm_opportunities WHERE id=$1", [kwd.body.id])).rows[0];
+  assert.equal(Number(row.value), 1.234, "numeric(15,3) round-trips three decimals");
+});
+
 test("S1-182: a value/currency change is audited with before and after, and null clears it", { skip }, async () => {
   const token = await login("crm-admin-a@test.local");
   const created = await create(token, { value: 1000, currency: "EUR" });

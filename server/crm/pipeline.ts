@@ -39,12 +39,21 @@ const DAY_MS = 86_400_000;
 
 const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
 const isLostReason = (v: unknown): boolean => typeof v === "string" && (LOST_REASONS as readonly string[]).includes(v);
-/** S1-182: a deal amount fits numeric(14,2) and is never negative. NULL means "not known yet". */
-const MAX_VALUE = 999_999_999_999.99;
+/** S1-182: a deal amount fits numeric(15,3) and is never negative. NULL means "not known yet". */
+const MAX_VALUE = 999_999_999_999.999;
 const isValue = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_VALUE;
 const isCurrency = (v: unknown): v is string =>
   typeof v === "string" && Object.prototype.hasOwnProperty.call(CURRENCIES, v);
+
+/** S1-182: a deal amount carries no more decimals than the currency's minor units (JPY 0, KWD 3). */
+const hasValidDecimals = (value: number, currency: string | null): boolean => {
+  if (currency === null) return true;
+  const currencyInfo = CURRENCIES[currency];
+  if (!currencyInfo) return false;
+  const scaled = value * 10 ** currencyInfo.minorUnits;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-9;
+};
 
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
@@ -134,6 +143,11 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
       || (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency)))
     throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.stage !== undefined && b.stage !== "lead") throw httpError(400, "INVALID_OPPORTUNITY", { reason: "STAGE_MUST_START_AT_LEAD" });
+  // S1-182: a deal amount only means something with a currency, and its decimals follow that currency.
+  if (b.value !== undefined && b.value !== null) {
+    if (b.currency === undefined || b.currency === null) throw httpError(400, "INVALID_OPPORTUNITY");
+    if (!hasValidDecimals(b.value, b.currency)) throw httpError(400, "INVALID_OPPORTUNITY");
+  }
 
   const account = await accountBook(b.accountAgencyId);
   if (!account || account.book !== agencyId) throw httpError(404, "NOT_FOUND");
@@ -179,6 +193,16 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined
       && b.value === undefined && b.currency === undefined)
+    throw httpError(400, "INVALID_OPPORTUNITY");
+
+  // S1-182: validate the amount/currency pair as it will stand after this patch.
+  const nextValue = b.value !== undefined
+    ? b.value
+    : (current.value === null || current.value === undefined ? null : Number(current.value));
+  const nextCurrency = b.currency !== undefined ? b.currency : current.currency;
+  if (nextValue !== null && (nextCurrency === null || nextCurrency === undefined))
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  if (nextValue !== null && !hasValidDecimals(nextValue, nextCurrency))
     throw httpError(400, "INVALID_OPPORTUNITY");
 
   const stageChanged = b.stage !== undefined && b.stage !== current.stage;
