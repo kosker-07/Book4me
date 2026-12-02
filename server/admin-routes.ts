@@ -671,7 +671,7 @@ adminRouter.get("/api/admin/rate-plans/:id/calendar", ...productReaders, h(async
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
-    "SELECT stay_date::text AS date, price, allotment, release_days, min_stay, reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
+    "SELECT stay_date::text AS date, price, allotment, release_days AS \"releaseDays\", min_stay AS \"minStay\", reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
   res.json({ items: rows });
 }));
 
