@@ -69,9 +69,20 @@ test("AG4: disabled agent makes no run; missing API key creates failed run witho
   assert.equal(await count("ai_runs","agent_id=$1",["reservations"]),0);
   await db.query("UPDATE ai_agents SET enabled=true WHERE id='reservations'");
   const agent=await loadAgent(db,"reservations");assert.equal(agent.enabled,true);
-  const failed=await runPlatformAgent(db,"reservations",{trigger:"integration",prompt:"Review"},{apiKey:""});
-  assert.equal(failed.status,"failed");
-  assert.equal((await db.query("SELECT status,error FROM ai_runs WHERE id=$1",[failed.runId])).rows[0].error,"AI_NOT_CONFIGURED");
+  // The paid router owns the call, and the run declares the class its tools need (guest-personal for
+  // reservations). Clear the providers for it, then remove both keys so every attempt fails with
+  // AI_NOT_CONFIGURED instead of reaching a real endpoint.
+  await db.query("UPDATE ai_providers SET enabled=true, data_classes='{public,tenant-commercial,guest-personal}'");
+  const keys=["ANTHROPIC_API_KEY","DEEPSEEK_API_KEY"] as const;
+  const saved=keys.map(k=>[k,process.env[k]] as const);
+  for (const k of keys) delete process.env[k];
+  try {
+    const failed=await runPlatformAgent(db,"reservations",{trigger:"integration",prompt:"Review"},{apiKey:""});
+    assert.equal(failed.status,"failed");
+    assert.equal((await db.query("SELECT status,error FROM ai_runs WHERE id=$1",[failed.runId])).rows[0].error,"AI_NOT_CONFIGURED");
+  } finally {
+    for (const [k,v] of saved) { if (v === undefined) delete process.env[k]; else process.env[k]=v; }
+  }
 });
 
 test("AG5: approved draftReply enqueues one email; repeated approval never duplicates", {skip}, async () => {

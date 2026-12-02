@@ -3,7 +3,7 @@
 // the approval queue and waits for a human. Run configuration comes from PostgreSQL, never from a caller.
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { routedAgentModel } from "../router";
+import { routedAgentModel, assertModelOverrideAllowed } from "../router";
 import { raiseNoProviderAlert } from "../alerts";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
@@ -59,6 +59,8 @@ export async function runScoutAgent(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
+  // The override is a test seam; it bypasses the data-class filter, so production must never use it.
+  if (options.model || options.apiKey) assertModelOverrideAllowed();
   if (await scoutCardState(db, tenantId) !== "on") return { runId: null, status: "disabled", text: "", approvals: [] };
   const row = (await db.query(
     "SELECT enabled, model, daily_token_budget FROM ai_agents WHERE id = $1", [SCOUT_AGENT_ID],
@@ -75,6 +77,8 @@ export async function runScoutAgent(
   // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
   // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    // S2-A4-AC03: this entry point only ever sends tenant-commercial work to a provider cleared for that class.
+    dataClass: "tenant-commercial",
     capModel: String(row.model),
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
