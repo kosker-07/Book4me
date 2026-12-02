@@ -106,8 +106,9 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
 
     // Total should include: 3 nights × (100 * 1.1) = 330 base + supplement for 1 night
     // Supplement: 2 adults × 150 = 300, 1 child age 5 (0_5 band = 0) = 0 → total 300
-    // Expected total: 330 + 300 = 630 (in EUR)
-    const expectedTotal = 3 * 110 + 300; // 330 + 300 = 630
+    // Supplement flows through the pricing chain (+10% markup): 300 × 1.1 = 330
+    // Expected total: 330 + 330 = 660
+    const expectedTotal = 3 * 110 + 330; // 330 + 330 = 660
     // The quote total is in contract currency minor units
     // We verify by checking the booking can be made with this quote
     const b = await book(w.t.sub, winner.quoteId);
@@ -129,10 +130,11 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     // Stay is 3 nights, supplement on 1 night (2030-12-31)
     // 3 nights base: 3 × 110 = 330
     // Supplement: 2 adults × 100 = 200, child age 5 = 0
-    // Total: 530
+    // Supplement through chain (+10%): 200 × 1.1 = 220
+    // Total: 550
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 530);
+    assert.equal(parseFloat(b.body.total), 550);
   });
 
   test("multi-day event supplement applies to all nights in range", async () => {
@@ -148,10 +150,11 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
 
     // 3 nights base: 330
     // Supplement: 2 nights (2030-12-31, 2031-01-01) × (2 adults × 50 + child age 5 = 0) = 2 × 100 = 200
-    // Total: 530
+    // Supplement through chain (+10%): 200 × 1.1 = 220
+    // Total: 550
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 530);
+    assert.equal(parseFloat(b.body.total), 550);
   });
 
   test("optional supplement is NOT applied in search (only compulsory)", async () => {
@@ -198,8 +201,9 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     assert.equal(b.status, 201, b.raw);
     // Base: 330 (3 nights)
     // Supplement: 2 adults × 100 = 200, child age 6 = 50, child age 12 = 75 → 325
-    // Total: 655
-    assert.equal(parseFloat(b.body.total), 655);
+    // Supplement through chain (+10%): 325 × 1.1 = 357.5
+    // Total: 687.5
+    assert.equal(parseFloat(b.body.total), 687.5);
   });
 
   test("boardBasis filter: supplement only applies when board matches", async () => {
@@ -237,8 +241,8 @@ describe("S1-353: Quote signing includes supplement-inflated total", { skip }, (
     assert.equal(checked.ok, true);
     if (checked.ok) {
       // totalMinor should be in minor units (cents for EUR)
-      // Expected: 330 EUR base = 33000 cents + 20000 cents (supplement) = 53000 cents
-      assert.equal(checked.quote.totalMinor, 53000);
+      // Expected: 330 EUR base = 33000 cents + supplement 200 × 1.1 = 22000 cents → 55000 cents
+      assert.equal(checked.quote.totalMinor, 55000);
       assert.equal(checked.quote.currency, "EUR");
       assert.equal(checked.quote.minorUnits, 2);
     }

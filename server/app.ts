@@ -790,8 +790,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     // For classic pricing, sellMinor is per-room; for per-room pricing, it's sum of all rooms
     const sellMinor = (perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date) * rooms);
     
-    // Add supplement after markup (supplement is per night total for all rooms)
-    const totalSellMinor = sellMinor + supplementPerNight[i];
+    // Add supplement before markup so it flows through the pricing chain like room price
+    const baseSell = sellMinor;
+    const suppSell = nightlySellMinor(supplementPerNight[i], sale.markup, digits) + platformFeeMinor(supplementPerNight[i], sale.platformFeePercent, digits);
+    const totalSellMinor = baseSell + suppSell;
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: totalSellMinor, perRoom });
   }
@@ -865,8 +867,10 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
     const sellMinor = (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(netMinor, priced, r.stay_date) * rooms);
     
-    // Add supplement after markup (supplement is per night total for all rooms)
-    return s + sellMinor + supplementPerNight[i];
+    // Add supplement before markup so it flows through the pricing chain like room price
+    const baseSell = sellMinor;
+    const suppSell = nightlySellMinor(supplementPerNight[i], sale.markup, sale.minorUnits) + platformFeeMinor(supplementPerNight[i], sale.platformFeePercent, sale.minorUnits);
+    return s + baseSell + suppSell;
   }, 0);
   
   return baseTotal;

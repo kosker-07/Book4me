@@ -113,16 +113,15 @@ export async function offersFromRows(
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
       const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
       
-      // S1-352: Calculate event supplements per night (added after markup, not before)
+      // S1-352: Calculate event supplements per night (added before the pricing chain, flows through markup/fee like room price)
       const suppForHotel = eventSupplements.filter(s => s.hotelId === r.hotel_id);
-      const originalNights = r.nights.map(n => ({ date: n.date, netPrice: n.price }));
       const supplementPerNight = calculateNightlySupplements(
-        originalNights,
+        r.nights.map(n => ({ date: n.date, netPrice: n.price })),
         suppForHotel,
         stay.roomOccupancies,
         r.board_name
       );
-      
+
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {
         const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
@@ -130,30 +129,26 @@ export async function offersFromRows(
           ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
           : formatMinor(net, r.minor_units);
       };
-      candidate.nights = originalNights.map((n, i) => ({
-        date: n.date, netPrice: chain(n.netPrice, n.date),
-        ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
-      }));
+
+      // Add supplements to net prices before the pricing chain so they flow through
+      // priceCandidate / priceMarketplaceChain (markup, platform fee, FX) like room prices.
+      const byRoom = perRoom.some(x => Array.isArray(x));
+      const nightsWithSupp = r.nights.map((n, i) => {
+        const netMinor = parseMinor(n.price, r.minor_units) + Math.round(supplementPerNight[i] / stay.rooms);
+        if (byRoom && perRoom[i]) {
+          // Per-room pricing: add full supplement to first room's net; priceCandidate sums rooms, no ×rooms multiplier
+          const adjusted = [...perRoom[i]];
+          adjusted[0] = Number(adjusted[0]) + supplementPerNight[i];
+          return { date: n.date, netPrice: chain(n.price, n.date), roomNetPrices: adjusted.map(v => chain(v, n.date)) };
+        }
+        // Classic pricing: add supplement/rooms to net so priceCandidate's ×rooms multiplier yields the right total
+        return { date: n.date, netPrice: chain(formatMinor(netMinor, r.minor_units), n.date) };
+      });
+      candidate.nights = nightsWithSupp;
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
       if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
-      
-      // Price candidate first, then add supplements to sell prices (post-markup)
-      const priced = priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities);
-      
-      // Add supplements to night sell prices (after markup)
-      // For classic pricing, nightSellMinor is per-room; for per-room pricing, it's total for all rooms
-      const byRoom = priced.nights.some(n => n.roomNetPrices);
-      const nightSellMinorWithSupplements = priced.nightSellMinor.map((sellMinor, i) => {
-        const totalSellMinor = byRoom ? sellMinor : sellMinor * stay.rooms;
-        return totalSellMinor + supplementPerNight[i];
-      });
-      const totalMinor = nightSellMinorWithSupplements.reduce((s, v) => s + v, 0);
-      
-      return [{
-        ...priced,
-        nightSellMinor: nightSellMinorWithSupplements,
-        totalMinor
-      }];
+
+      return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
     });
   return { offers, eligibilityOf };
 }

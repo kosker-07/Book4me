@@ -542,7 +542,6 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
 .product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
-<<<<<<< Updated upstream
 
 /* #830 STAGING-FIX-1 (ui-ux-pro-max: no horizontal page scroll, a wide table scrolls inside its card; answer text 65-75ch, >=16px on phones) */
 #view .card{min-width:0}
@@ -1178,6 +1177,13 @@ body.app-stage{--glass-blur:20px}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
 
+/* UI-CRM-2 (#944): customer 360 on the account, booking cases, support list */
+.c360 .c360-list{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
+.c360-opps,.c360-timeline{margin-top:var(--space-4)}
+.c360-pick{display:flex;flex-direction:column;gap:var(--space-1);max-width:320px;margin-bottom:var(--space-4);font-size:var(--text-5)}
+.support-bar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:end;margin:var(--space-3) 0}
+.support-bar label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
+.cases-card .crm-note{margin-top:var(--space-2)}
 /* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
 #loginForm[hidden],.otp-step [hidden]{display:none}
 .otp-step{display:grid;gap:var(--space-3,12px)}
@@ -1191,5 +1197,16 @@ body.app-stage{--glass-blur:20px}
 .otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
 .otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
 @media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
-=======
->>>>>>> Stashed changes
+
+/* #912: login card extras (remember me, forgot password, apply link) */
+.login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.login-remember{display:flex;flex-direction:row;align-items:center;gap:var(--space-2);font-weight:500}
+.login-remember input{width:auto;min-height:0}
+.login-forgot{background:none;border:0;padding:var(--space-2) 0;min-height:44px;color:var(--link,#ff8b95);text-decoration:underline;cursor:pointer;font:inherit}
+.login-apply{margin:var(--space-4) 0 0;text-align:center}
+.login-apply a{color:var(--link,#ff8b95);font-weight:600}
+#loginForgotHelp[hidden]{display:none}
+
+/* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
+.otp-security .otp-step{margin-top:var(--space-4,16px)}
+.otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
