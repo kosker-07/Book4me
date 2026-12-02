@@ -1,5 +1,4 @@
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
-import { PENINSULA_MISSING_DBL_BUFFER as PENINSULA_MISSING_DBL } from "./fixtures/peninsula-missing-dbl-buffer";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -14,6 +13,7 @@ process.env.SESSION_SECRET ||= "contract-import-integration-secret-at-least-32";
 let pool: any, server: Server, base: string, hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
 const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
+const PENINSULA_MISSING_DBL = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA_MISSING_DBL.xlsx"));
 
 async function call(method: string, p: string, token: string, body?: Buffer | object) {
   const isFile = Buffer.isBuffer(body);
