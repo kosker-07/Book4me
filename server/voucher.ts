@@ -42,6 +42,8 @@ export interface VoucherData {
   issuedAt: Date;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
+  /** Contract currency minor units (2 for EUR/USD, 0 for JPY, 3 for KWD). */
+  minorUnits: number;
 }
 
 const trDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
@@ -121,12 +123,12 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       doc.font("bold").fontSize(10).text(L("eventSupplements"), 50);
       doc.moveDown(0.5);
       for (const s of v.eventSupplements) {
-        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, 2)}`, 50);
+        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, v.minorUnits)}`, 50);
         doc.moveDown(0.4);
       }
       if (v.eventSupplementTotalMinor != null) {
         doc.font("bold").fontSize(10).text(L("eventSupplementTotal"), 50);
-        doc.font("regular").fontSize(10).text(formatMinor(v.eventSupplementTotalMinor, 2), 250);
+        doc.font("regular").fontSize(10).text(formatMinor(v.eventSupplementTotalMinor, v.minorUnits), 250);
         doc.moveDown(0.5);
       }
     }

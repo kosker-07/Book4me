@@ -1,5 +1,5 @@
 // S1-352: Event supplement helpers
-import { CandidateNight, parseMinor, formatMinor } from "./pricing";
+import { CandidateNight } from "./pricing";
 import { PoolClient } from "pg";
 
 export interface EventSupplement {
@@ -40,13 +40,13 @@ export function roomSupplementTotal(
 }
 
 /** Load compulsory event supplements for given hotels and date range.
- * Prices are converted to minor units (e.g., cents for EUR) for consistent arithmetic. */
+ * Prices are returned as raw major-unit numbers (as stored); callers convert
+ * to minor units using the rate plan's minor_units. */
 export async function loadEventSupplements(
   db: { query: PoolClient["query"] },
   hotelIds: string[],
   checkIn: string,
-  checkOut: string,
-  digits = 2
+  checkOut: string
 ): Promise<EventSupplement[]> {
   if (!hotelIds.length) return [];
   const rows = await db.query(
@@ -62,16 +62,14 @@ export async function loadEventSupplements(
       ORDER BY event_date, name`,
     [hotelIds, checkIn, checkOut]
   );
-  // Convert stored prices to minor units using the contract's digits (JPY/KWD are not 2-decimal)
-  const multiplier = 10 ** digits;
   const supplements: EventSupplement[] = rows.rows.map((r: unknown) => {
     const row = r as { id: string; hotelId: string; name: string; eventDate: string; eventDateTo: string | null; isCompulsory: boolean; adultPrice: string | null; childPrices: unknown; boardBasis: unknown };
     const childPrices = (row.childPrices ?? {}) as Record<string, unknown>;
     return {
       id: row.id, hotelId: row.hotelId, name: row.name, eventDate: row.eventDate, eventDateTo: row.eventDateTo,
       isCompulsory: row.isCompulsory,
-      adultPrice: parseMinor(String(row.adultPrice ?? 0), digits),
-      childPrices: Object.fromEntries(Object.entries(childPrices).map(([k, v]) => [k, Math.round(Number(v) * multiplier)])),
+      adultPrice: Number(row.adultPrice ?? 0),
+      childPrices: Object.fromEntries(Object.entries(childPrices).map(([k, v]) => [k, Number(v)])),
       boardBasis: Array.isArray(row.boardBasis) ? row.boardBasis as string[] : [],
     };
   });

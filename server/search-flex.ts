@@ -122,7 +122,7 @@ export async function offersFromRows(
         suppForHotel,
         occs,
         r.board_name
-      );
+      ).map(s => Math.round(s * 10 ** r.minor_units));
 
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {

@@ -47,6 +47,8 @@ export interface ProformaData {
   fx: { contractEurPerUnit: string; paymentEurPerUnit: string; source: string | null; validAt: string | null } | null;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
+  /** Contract currency minor units (2 for EUR/USD, 0 for JPY, 3 for KWD). */
+  minorUnits: number;
   /** S1-354: event supplement lines shown by name on proforma. */
   eventSupplementTotalMinor?: number | null;
   eventSupplements?: Array<{ supplementId: string; name: string; amount: number }> | null;
@@ -128,12 +130,12 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       doc.font("bold").fontSize(10).text(L("eventSupplements"), 50);
       doc.moveDown(0.5);
       for (const s of p.eventSupplements) {
-        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, 2)}`, 50);
+        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, p.minorUnits)}`, 50);
         doc.moveDown(0.4);
       }
       if (p.eventSupplementTotalMinor != null) {
         doc.font("bold").fontSize(10).text(L("eventSupplementTotal"), 50);
-        doc.font("regular").fontSize(10).text(formatMinor(p.eventSupplementTotalMinor, 2), 250);
+        doc.font("regular").fontSize(10).text(formatMinor(p.eventSupplementTotalMinor, p.minorUnits), 250);
         doc.moveDown(0.5);
       }
     }

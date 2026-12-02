@@ -903,7 +903,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = supplementPerNight[i] ?? 0;
+    const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** digits);
     const suppSell = nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
@@ -991,7 +991,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = supplementPerNight[i] ?? 0;
+    const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** sale.minorUnits);
     const suppSell = nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
@@ -1153,9 +1153,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
           `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
       const supp = await loadEventSupplements(client, [sale.hotelId], q.checkIn, q.checkOut);
-      const { total: suppTotalMinor, details: suppDetails } = calculateEventSupplementTotal(
+      const { total: suppTotalMajor, details: suppDetailsMajor } = calculateEventSupplementTotal(
         supp, q.checkIn, q.checkOut,
         q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board);
+      const suppTotalMinor = Math.round(suppTotalMajor * 10 ** sale.minorUnits);
+      const suppDetails = suppDetailsMajor.map(d => ({ ...d, amount: Math.round(d.amount * 10 ** sale.minorUnits) }));
       await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, suppTotalMinor, suppDetails, offer);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency')",
         [bookingId, status, req.auth!.sub]);
@@ -1817,7 +1819,8 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null
       ? parseMinor(String(b.priceSnapshot.event_supplement_total), Number(b.priceSnapshot?.contract_minor_units ?? 2))
       : null,
-    eventSupplements: b.priceSnapshot?.event_supplements ? JSON.parse(String(b.priceSnapshot.event_supplements)) : null
+    eventSupplements: b.priceSnapshot?.event_supplements ? JSON.parse(String(b.priceSnapshot.event_supplements)) : null,
+    minorUnits: Number(b.priceSnapshot?.contract_minor_units ?? 2)
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   await withTransaction(async client => {
@@ -1892,7 +1895,8 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         eventSupplementTotalMinor: snap.event_supplement_total != null
           ? parseMinor(String(snap.event_supplement_total), Number(snap.contract_minor_units ?? 2))
           : null,
-        eventSupplements: snap.event_supplements ? JSON.parse(String(snap.event_supplements)) : null
+        eventSupplements: snap.event_supplements ? JSON.parse(String(snap.event_supplements)) : null,
+        minorUnits: Number(snap.contract_minor_units ?? 2)
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
       const id = randomUUID();
