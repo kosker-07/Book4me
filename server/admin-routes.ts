@@ -48,6 +48,19 @@ export const productWriters = [authenticate, (req: AuthedRequest, res: Response,
     },
     next);
 }] as const;
+/** Product read guard: same scope as writes, read-only. */
+export const productReaders = [authenticateSupport, (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (isPlatformWide(req.auth!.role) || req.auth!.role === "master_agency") return next();
+  productParentAgencyId(req).then(
+    parentId => {
+      if (!parentId) return res.status(403).json({ error: "FORBIDDEN" });
+      (req as CachedProductOwner).productOwnerAgencyId = parentId;
+      res.locals.productOwnerAgencyId = parentId;
+      next();
+    },
+    next);
+}] as const;
+
 type Handler = (req: AuthedRequest, res: Response) => Promise<unknown>;
 export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (error) { next(error); }
