@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {Pool} from "pg";
 import {queuePlatformInbox,processNextAiJob,renewAiJobLease,failExhaustedAiJobs,redactInboundPrompt,isTransientAiError} from "../../server/ai/jobs";
+import {saveProviderSettings} from "../../server/ai/router";
 import {runPlatformAgent} from "../../server/ai/agents/runner";
 import type {ModelClient} from "../../server/ai/model";
 import type {RunResult} from "../../server/ai/runtime";
@@ -208,3 +209,74 @@ test("IN15 redaction and transient classification",()=>{
   for(const t of ["AI_PROVIDER_429","AI_PROVIDER_500","AI_PROVIDER_503","fetch failed","ETIMEDOUT"])assert.equal(isTransientAiError(t),true,t);
   for(const t of ["AI_NOT_CONFIGURED","AI_PROVIDER_400","AI_PROVIDER_401","INBOX_NOT_FOUND",null])assert.equal(isTransientAiError(t),false,String(t));
 });
+
+// --- #1381 S2-A4-AC04: an inbound job with no provider parks instead of failing, and wakes on enable ---
+type ProviderRow = { id: string; enabled: boolean; sort_order: number; cost_rank: number };
+const providerRows = async (): Promise<ProviderRow[]> =>
+  (await db.query("SELECT id, enabled, sort_order, cost_rank FROM ai_providers")).rows as ProviderRow[];
+const restoreProviders = async (rows: ProviderRow[]): Promise<void> => {
+  for (const r of rows) await db.query("UPDATE ai_providers SET enabled=$2 WHERE id=$1", [r.id, r.enabled]);
+};
+
+test("S2-A4-T06b enabling a provider re-runs a parked job once and never double-alerts",{skip},async()=>{
+  const providers=await providerRows();
+  try{
+    await db.query("UPDATE ai_providers SET enabled=false");
+    await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000 WHERE id='support'");
+    await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+    await db.query("TRUNCATE owner_notifications, email_outbox CASCADE");
+    assert.equal(await queuePlatformInbox(db,platformId),true);
+    const alertCount=async():Promise<number>=>Number((await db.query(
+      "SELECT count(*)::int AS n FROM owner_notifications WHERE kind='alert' AND event_key LIKE 'ai-no-provider:%'")).rows[0].n);
+    // First pass: no eligible provider → the job waits (not failed) and the owner hears it once.
+    assert.equal(await processNextAiJob(db),true);
+    const parked=(await db.query("SELECT state,attempts,last_error FROM ai_jobs WHERE ref_id=$1",[platformId])).rows[0];
+    assert.equal(parked.state,"queued","the job is queued, never terminal");
+    assert.equal(parked.attempts,0,"the attempt is given back");
+    assert.equal(parked.last_error,"AI_NO_PROVIDER");
+    assert.equal(await alertCount(),1,"the operator is alerted once for the outage");
+    // The operator enables a provider: the same save makes the parked job due now instead of waiting out the pause.
+    const settings=providers.map(p=>({id:p.id,enabled:true,order:p.sort_order,costRank:p.cost_rank}));
+    await saveProviderSettings(db,settings as any);
+    const woken=(await db.query("SELECT next_attempt_at<=now() AS due FROM ai_jobs WHERE ref_id=$1",[platformId])).rows[0];
+    assert.equal(woken.due,true,"enabling a provider wakes the parked job");
+    // The re-run completes once with the stored input (agent/tenant/trigger/prompt rebuilt from ref_id); no second alert.
+    let calls=0;
+    const injected:ModelClient={complete:async()=>{calls++;return {content:[{type:"text",text:"Handled."}],stopReason:"end_turn",inputTokens:1,outputTokens:1}}};
+    const execute=(d:any,id:any,input:any)=>runPlatformAgent(d,id,input,{model:injected});
+    assert.equal(await processNextAiJob(db,execute),true);
+    assert.equal(calls,1);
+    const done=(await db.query("SELECT state,attempts FROM ai_jobs WHERE ref_id=$1",[platformId])).rows[0];
+    assert.equal(done.state,"done");assert.equal(done.attempts,1);
+    assert.equal(await alertCount(),1,"a successful re-run never sends a second alert");
+    assert.equal(await processNextAiJob(db,execute),false,"the re-run happens once");
+    assert.equal(calls,1);
+  }finally{
+    await restoreProviders(providers);
+  }
+});
+
+test("S2-A4-T06c an inbound job with no provider waits and retries after its pause instead of failing",{skip},async()=>{
+  const providers=await providerRows();
+  try{
+    await db.query("UPDATE ai_providers SET enabled=false");
+    await db.query("UPDATE ai_agents SET enabled=true WHERE id='support'");
+    await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+    assert.equal(await queuePlatformInbox(db,platformId),true);
+    assert.equal(await processNextAiJob(db),true);
+    const parked=(await db.query("SELECT state,attempts,last_error,next_attempt_at>now() AS waiting FROM ai_jobs WHERE ref_id=$1",[platformId])).rows[0];
+    assert.notEqual(parked.state,"failed","no provider is not a terminal failure");
+    assert.equal(parked.state,"queued");assert.equal(parked.attempts,0);assert.equal(parked.last_error,"AI_NO_PROVIDER");assert.equal(parked.waiting,true);
+    // The pause passes: the same job is claimed again and completes, still spending one attempt.
+    await db.query("UPDATE ai_jobs SET next_attempt_at=now() WHERE ref_id=$1",[platformId]);
+    let calls=0;
+    const done=async ():Promise<RunResult>=>{calls++;return {runId:null,status:"done",text:"",approvals:[]}};
+    assert.equal(await processNextAiJob(db,done),true);
+    assert.equal(calls,1);
+    const row=(await db.query("SELECT state,attempts FROM ai_jobs WHERE ref_id=$1",[platformId])).rows[0];
+    assert.equal(row.state,"done");assert.equal(row.attempts,1);
+  }finally{
+    await restoreProviders(providers);
+  }
+});
+
