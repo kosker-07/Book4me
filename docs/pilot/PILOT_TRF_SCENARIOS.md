@@ -31,7 +31,7 @@ puanlanır; bu doküman o gün koşulacak adımları ve her adımın kesin yanı
 ## 1. Koşuya başlamadan — dört önkoşul
 
 1. **İki PR'ı yayına al.** #933 satış + sözleşme, #943 operasyon (ve #933'ün tamamı). #943 tek başına
-   birleşirse #933'ün commit'leri de gelir; sıra #933 → #943 en temizidir. Migration'lar: 098, 146, 153, 157.
+   birleşirse #933'ün commit'leri de gelir; sıra #933 → #943 en temizidir. Migration'lar: 098, 146, 152.
 2. **Transfer kapsamı iki ayrı kapıdan geçer; ikisi aynı şeyi ölçmez.**
    - **Satış kapısı** `transferScope()` (`server/transfer-sale.ts:97-117`): acente aktif olmalı; `package_id`
      doluysa `package_modules.transfer` açık olmalı (NULL paket geçer); `agency_module_toggles` satırı
