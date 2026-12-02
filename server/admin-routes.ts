@@ -550,13 +550,14 @@ const EVENT_SUPP_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.name, s.event_d
     s.created_at::text AS "createdAt", s.updated_at::text AS "updatedAt"
   FROM event_supplements s`;
 
-function eventSupplementBody(body: unknown) {
+type EventSupplementBody = { name: string; eventDate: string; eventDateTo: string | null; isCompulsory: boolean; adultPrice: number; childPrices: Record<string, number>; boardBasis: string[] };
+function eventSupplementBody(body: unknown): EventSupplementBody {
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw httpError(400, "INVALID_EVENT_SUPPLEMENT");
   const allowed = new Set(["name", "eventDate", "eventDateTo", "isCompulsory", "adultPrice", "childPrices", "boardBasis"]);
   if (Object.keys(body).some(key => !allowed.has(key)))
     throw httpError(400, "INVALID_EVENT_SUPPLEMENT");
-  return body;
+  return body as EventSupplementBody;
 }
 
 function validateEventSupplement(offer: Record<string, any>, isCreate: boolean) {
@@ -600,7 +601,7 @@ adminRouter.post("/api/admin/hotels/:id/event-supplements", ...productWriters, h
   const row = await withTransaction(async client => {
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
     const body = eventSupplementBody(req.body);
-    const offer = { isCompulsory: true, childPrices: {}, boardBasis: [], ...body };
+    const offer = { ...body };
     validateEventSupplement(offer, true);
     try {
       await client.query(

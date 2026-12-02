@@ -115,10 +115,11 @@ export async function offersFromRows(
       
       // S1-352: Calculate event supplements per night (added before the pricing chain, flows through markup/fee like room price)
       const suppForHotel = eventSupplements.filter(s => s.hotelId === r.hotel_id);
+      const occs = stay.roomOccupancies.map(o => ({ adults: o.adults, childAges: o.childAges ?? [] }));
       const supplementPerNight = calculateNightlySupplements(
         r.nights.map(n => ({ date: n.date, netPrice: n.price })),
         suppForHotel,
-        stay.roomOccupancies,
+        occs,
         r.board_name
       );
 
@@ -134,11 +135,11 @@ export async function offersFromRows(
       // priceCandidate / priceMarketplaceChain (markup, platform fee, FX) like room prices.
       const byRoom = perRoom.some(x => Array.isArray(x));
       const nightsWithSupp = r.nights.map((n, i) => {
-        const netMinor = parseMinor(n.price, r.minor_units) + Math.round(supplementPerNight[i] / stay.rooms);
+        const netMinor = parseMinor(n.price, r.minor_units) + Math.round((supplementPerNight[i] ?? 0) / stay.rooms);
         if (byRoom && perRoom[i]) {
           // Per-room pricing: add full supplement to first room's net; priceCandidate sums rooms, no ×rooms multiplier
           const adjusted = [...perRoom[i]];
-          adjusted[0] = Number(adjusted[0]) + supplementPerNight[i];
+          adjusted[0] = Number(adjusted[0]) + (supplementPerNight[i] ?? 0);
           return { date: n.date, netPrice: chain(n.price, n.date), roomNetPrices: adjusted.map(v => chain(v, n.date)) };
         }
         // Classic pricing: add supplement/rooms to net so priceCandidate's ×rooms multiplier yields the right total

@@ -17,7 +17,8 @@ export interface EventSupplement {
 /** Child age band key format: "min_age_max_age" (e.g., "0_5", "6_11", "12_17") */
 function getChildPrice(childPrices: Record<string, number>, age: number): number {
   for (const [band, price] of Object.entries(childPrices)) {
-    const [min, max] = band.split("_").map(Number);
+    const parts = band.split("_");
+    const min = Number(parts[0]), max = Number(parts[1]);
     if (age >= min && age <= max) return price;
   }
   return 0;

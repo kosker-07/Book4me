@@ -872,7 +872,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (night >= eventStart && night <= eventEnd) {
         for (const occ of (occupancies ?? [])) {
-          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board);
         }
       }
     }
@@ -881,7 +881,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (let i = 0; i < nightsList.length; i++) {
-    const date = nightsList[i];
+    const date = nightsList[i]!;
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
@@ -904,7 +904,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppSell = nightlySellMinor(supplementPerNight[i], sale.markup, digits) + platformFeeMinor(supplementPerNight[i], sale.platformFeePercent, digits);
+    const suppSell = nightlySellMinor(supplementPerNight[i] ?? 0, sale.markup, digits) + platformFeeMinor(supplementPerNight[i] ?? 0, sale.platformFeePercent, digits);
     const totalSellMinor = baseSell + suppSell;
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: totalSellMinor, perRoom });
@@ -966,7 +966,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (night >= eventStart && night <= eventEnd) {
         for (const occ of (occupancies ?? [])) {
-          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board);
         }
       }
     }
@@ -981,7 +981,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppSell = nightlySellMinor(supplementPerNight[i], sale.markup, sale.minorUnits) + platformFeeMinor(supplementPerNight[i], sale.platformFeePercent, sale.minorUnits);
+    const suppSell = nightlySellMinor(supplementPerNight[i] ?? 0, sale.markup, sale.minorUnits) + platformFeeMinor(supplementPerNight[i] ?? 0, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
   
