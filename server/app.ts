@@ -159,26 +159,26 @@ app.post("/api/auth/login", async (req, res, next) => {
       && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
-    // S1-128: every role needs a second factor. S1-129: a browser verified within 72 h skips the step.
-    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {
-      if (!(await hasTrustedDevice(pool, req, user))) {
-        await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
-        return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
-          methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
-          challenge:issueTotpChallenge(user.id,user.token_version)});
+    // S1-129: a browser verified within 72 h skips the second step.
+    const secondFactorChallenge = async () => {
+      if (await hasTrustedDevice(pool, req, user)) {
+        await audit(pool, user.id, user.agency_id, "auth.trusted_device_used", "user", user.id);
+        return null;
       }
-      await audit(pool, user.id, user.agency_id, "auth.trusted_device_used", "user", user.id);
+      await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
+      return {twoFactorRequired:true,enrolRequired:!user.totp_enabled,
+        methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
+        challenge:issueTotpChallenge(user.id,user.token_version)};
+    };
+    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {
+      const challenge = await secondFactorChallenge();
+      if (challenge) return res.json(challenge);
     }
     // S1-128: sub-agency users also need a second factor. Kept as a separate check so M50's anchored base line
     // stays byte-identical.
     if (process.env.TOTP_ENFORCE === "true" && ["sub_agency"].includes(user.role)) {
-      if (!(await hasTrustedDevice(pool, req, user))) {
-        await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
-        return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
-          methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
-          challenge:issueTotpChallenge(user.id,user.token_version)});
-      }
-      await audit(pool, user.id, user.agency_id, "auth.trusted_device_used", "user", user.id);
+      const challenge = await secondFactorChallenge();
+      if (challenge) return res.json(challenge);
     }
     await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
