@@ -238,7 +238,7 @@ aiCenterRouter.put("/api/ai/budget", ownerOnly, wrap(async (req: AuthedRequest, 
 
 // S2 A4 — operator provider list. Only the contracted paid providers can be enabled/ordered; there is no key
 // field and no free/BYOK id (parseProviderSettings answers INVALID_AI_SETTING). Owner (system admin) only.
-const providerView = (p: ProviderRecord) => ({ id: p.id, enabled: p.enabled, order: p.sortOrder, costRank: p.costRank });
+const providerView = (p: ProviderRecord) => ({ id: p.id, enabled: p.enabled, order: p.sortOrder, costRank: p.costRank, dataClasses: p.dataClasses });
 
 aiCenterRouter.get("/api/operator/ai/providers", authenticate, ownerOnly, wrap(async (_req: AuthedRequest, res: any) => {
   res.json((await listProviders(pool)).map(providerView));

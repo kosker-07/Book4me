@@ -1422,7 +1422,8 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   const snapshot = (await pool.query(
     `SELECT contract_code, contract_name, seller_legal_name, nationalities, eligibility, contract_currency, total::text AS total,
             eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at, payment_currency, payment_amount::text AS payment_amount,
-            payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at
+            payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at,
+            event_supplement_total::text AS event_supplement_total, event_supplements
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0] ?? null;
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
 }
@@ -1813,7 +1814,9 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
     clientReference: b.client_reference, customerReference: b.customer_ref,
-    issuedAt: new Date(), docLang: b.document_language
+    issuedAt: new Date(), docLang: b.document_language,
+    eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null ? Number(b.priceSnapshot.event_supplement_total) : null,
+    eventSupplements: b.priceSnapshot?.event_supplements ? JSON.parse(String(b.priceSnapshot.event_supplements)) : null
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   await withTransaction(async client => {
@@ -1883,8 +1886,10 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         guests: b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() })),
         contractCode: snap.contract_code, contractCurrency, contractAmount: snap.total, paymentCurrency, paymentAmount: snap.payment_amount,
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
-                                                            source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
-        docLang: b.document_language
+                                                          source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
+        docLang: b.document_language,
+        eventSupplementTotalMinor: snap.event_supplement_total != null ? Number(snap.event_supplement_total) : null,
+        eventSupplements: snap.event_supplements ? JSON.parse(String(snap.event_supplements)) : null
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
       const id = randomUUID();
