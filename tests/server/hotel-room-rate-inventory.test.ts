@@ -30,7 +30,7 @@ test("hotel/room/rate/inventory: validateStay accepts valid stay request", () =>
   const result = validateStay({
     checkIn: "2026-12-01", checkOut: "2026-12-05", rooms: 1, adults: 2, children: 0, childAges: [],
     roomOccupancies: [{ adults: 2, children: 0, childAges: [] }]
-  }, errors);
+  }, errors, "2026-12-01");
   assert.ok(result !== null);
   assert.deepEqual(result?.checkIn, "2026-12-01");
   assert.deepEqual(result?.checkOut, "2026-12-05");
