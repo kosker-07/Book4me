@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { pgRunStore } from "../../server/ai/store";
 import { decideApproval, registerApprovalHandler } from "../../server/ai/approvals";
+import { toolsForAgent } from "../../server/ai/agents/tools-map";
 import {
   ATLAS_AGENT_ID,
   applyAtlasPolicy,
@@ -43,7 +44,7 @@ beforeEach(async () => {
   await db.query(`TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,approval_votes,
     atlas_policy,atlas_policy_events,atlas_undo,owner_notifications,hotels,bookings,
     query_log,ledger_entries,crm_opportunities,operator_support_sessions,proformas,
-    hotel_contracts,contract_rate_plans,rate_plans,rooms,inventory_daily CASCADE`);
+    hotel_contracts,contract_rate_plans,rate_plans,rooms,inventory_daily,hotel_stop_sales CASCADE`);
   await db.query(`INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget)
     VALUES($1,'Owner Assistant','owner','test-model',true,200000)
     ON CONFLICT (id) DO UPDATE SET enabled=true,daily_token_budget=200000`, [ATLAS_AGENT_ID]);
@@ -412,6 +413,85 @@ test("S2-A3a-T06b: undoing one flag keeps a later flag on the same booking", { s
   assert.deepEqual(remaining.rows.map((r: any) => r.reason), ["second flag"], "the later flag must stay");
 });
 
+test("S2-A3a-T02c: K2 setAllotment from owner-assistant auto-applies within policy", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  // A calendar day exists only when it has a price; the operator never invents one.
+  await db.query(`INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES
+    ($1,$2,100,5),($1,$3,100,5),($1,$4,100,5)
+    ON CONFLICT (rate_plan_id,stay_date) DO UPDATE SET allotment=EXCLUDED.allotment`,
+    [ratePlan1, day(10), day(11), day(12)]);
+  const offered = (agent: Parameters<typeof toolsForAgent>[0]) => toolsForAgent(agent, db).map(t => t.name);
+  assert.ok(offered("owner-assistant").includes("setAllotment"), "owner-assistant must be offered setAllotment");
+  for (const agent of ["reservations","accounting","contracts","support","pricing","operations","integrations"] as const)
+    assert.ok(!offered(agent).includes("setAllotment"), `${agent} must not be offered setAllotment`);
+
+  const id = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(10), dateTo: day(12), allotment: 4 });
+  const row = await stateOf(id);
+  assert.equal(row.state, "approved");
+  assert.equal(row.action_class, "K2");
+  assert.equal(row.decided_actor, "atlas");
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(10)])).rows[0]?.allotment), 4);
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(12)])).rows[0]?.allotment), 4);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo WHERE approval_id=$1 AND state='available'", [id])).rows[0].n, 1);
+
+  // A bad allotment or a reversed range must be refused before anything is written.
+  const tooBig = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(10), dateTo: day(11), allotment: 10001 });
+  assert.equal((await stateOf(tooBig)).state, "pending");
+  const reversed = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(12), dateTo: day(10), allotment: 3 });
+  assert.equal((await stateOf(reversed)).state, "pending");
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(10)])).rows[0]?.allotment), 4,
+    "a refused action must not write");
+});
+
+test("S2-A3a-T02d: another tenant's rate plan is refused", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  await db.query(`INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,100,5),($1,$3,100,5)
+    ON CONFLICT (rate_plan_id,stay_date) DO UPDATE SET allotment=EXCLUDED.allotment`, [ratePlan1, day(10), day(11)]);
+  const allotmentOf = async (ratePlanId: string) => (await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, day(10)])).rows[0]?.allotment;
+
+  // A tenant-scoped approval is never the platform operator's own work, so the policy leaves it pending.
+  const foreign = await enqueue("setAllotment", { ratePlanId: ratePlan2, dateFrom: day(10), dateTo: day(11), allotment: 3 },
+    { tenantId: dmc1 });
+  assert.equal((await stateOf(foreign)).state, "pending");
+  // Even a human approval must not let DMC 1 change DMC 2's rate plan.
+  await assert.rejects(decideApproval(db, foreign, user1, "approve"), /NOT_FOUND|FORBIDDEN|TENANT/);
+  assert.equal((await stateOf(foreign)).state, "pending", "a refused handler leaves the item for a human");
+  assert.equal(Number(await allotmentOf(ratePlan2)), 7, "the foreign rate plan must not change");
+
+  // The same tenant acting on its own rate plan still works, so the check is scope, not a blanket refusal.
+  const own = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(10), dateTo: day(11), allotment: 3 },
+    { tenantId: dmc1 });
+  assert.equal((await decideApproval(db, own, user1, "approve"))?.state, "approved");
+  assert.equal(Number(await allotmentOf(ratePlan1)), 3);
+});
+
+test("S2-A3a-T06c: undo restores only the touched allotment rows", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  await db.query(`INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES
+    ($1,$2,100,5),($1,$3,100,5),($1,$4,100,5)
+    ON CONFLICT (rate_plan_id,stay_date) DO UPDATE SET allotment=EXCLUDED.allotment`,
+    [ratePlan1, day(11), day(12), day(13)]);
+
+  const id = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(11), dateTo: day(12), allotment: 2 });
+  assert.equal((await stateOf(id)).state, "approved");
+  // A later change outside the action's range must survive the undo.
+  await db.query("UPDATE inventory_daily SET allotment=9 WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(13)]);
+
+  const undo = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [id])).rows[0];
+  assert.ok(undo, "the allotment action must leave an undo row");
+  assert.equal((await undoAtlasAction(db, undo.id, user1)).state, "undone");
+
+  const rows = (await db.query(
+    "SELECT stay_date::text AS date, allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlan1])).rows
+    .map((r: any) => [r.date, Number(r.allotment)]);
+  assert.deepEqual(rows, [[day(10), 5], [day(11), 5], [day(12), 5], [day(13), 9]],
+    "only the touched rows go back; the later out-of-range change stays");
+});
+
 test("S2-A3a-T07: AI disabled or the daily quota spent blocks automatic action", { skip }, async () => {
   registerApprovalHandler("setStopSale", async () => "stop sale set");
   await db.query("UPDATE ai_agents SET enabled=false WHERE id=$1", [ATLAS_AGENT_ID]);
@@ -420,4 +500,82 @@ test("S2-A3a-T07: AI disabled or the daily quota spent blocks automatic action",
   await db.query("UPDATE ai_agents SET enabled=true,daily_token_budget=0 WHERE id=$1", [ATLAS_AGENT_ID]);
   assert.equal((await stateOf(await enqueue("setStopSale", { hotelId: hotel1 }))).state, "pending");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo")).rows[0].n, 0);
+});
+
+test("S2-A3a-T02e: K1 setStopSale from owner-assistant auto-applies within policy", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const offered = (agent: Parameters<typeof toolsForAgent>[0]) => toolsForAgent(agent, db).map(t => t.name);
+  assert.ok(offered("owner-assistant").includes("setStopSale"), "owner-assistant must be offered setStopSale");
+  for (const agent of ["reservations","accounting","contracts","support","pricing","operations","integrations"] as const)
+    assert.ok(!offered(agent).includes("setStopSale"), `${agent} must not be offered setStopSale`);
+
+  const id = await enqueue("setStopSale", { hotelId: hotel1, roomId: room1, dateFrom: day(10), dateTo: day(12), reason: "  maintenance  " });
+  const row = await stateOf(id);
+  assert.equal(row.state, "approved");
+  assert.equal(row.action_class, "K1");
+  assert.equal(row.decided_actor, "atlas");
+  const stopped = (await db.query(
+    "SELECT room_id, from_date::text AS f, to_date::text AS t, reason, created_by FROM hotel_stop_sales WHERE hotel_id=$1", [hotel1])).rows;
+  assert.equal(stopped.length, 1);
+  assert.equal(stopped[0].room_id, room1);
+  assert.equal(stopped[0].f, day(10));
+  assert.equal(stopped[0].t, day(12), "the range is inclusive on both dates");
+  assert.equal(stopped[0].reason, "maintenance", "the reason is stored trimmed");
+  assert.equal(stopped[0].created_by, null, "the operator acts without a user row");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo WHERE approval_id=$1 AND state='available'", [id])).rows[0].n, 1);
+
+  // A hotel-wide stop sale has no room.
+  const whole = await enqueue("setStopSale", { hotelId: hotel1, dateFrom: day(15), dateTo: day(15), reason: "renovation" });
+  assert.equal((await stateOf(whole)).state, "approved");
+  assert.equal((await db.query("SELECT room_id FROM hotel_stop_sales WHERE hotel_id=$1 AND from_date=$2", [hotel1, day(15)])).rows[0].room_id, null);
+
+  // Bad input is refused before anything is written and stays for a human.
+  for (const payload of [
+    { hotelId: hotel1, dateFrom: day(10), dateTo: day(11) },
+    { hotelId: hotel1, dateFrom: day(10), dateTo: day(11), reason: "   " },
+    { hotelId: hotel1, dateFrom: day(12), dateTo: day(10), reason: "backwards" },
+    { hotelId: hotel1, dateFrom: "not-a-date", dateTo: day(11), reason: "bad date" },
+    { hotelId: hotel1, roomId: room2, dateFrom: day(10), dateTo: day(11), reason: "foreign room" },
+  ]) {
+    assert.equal((await stateOf(await enqueue("setStopSale", payload))).state, "pending", JSON.stringify(payload));
+  }
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM hotel_stop_sales WHERE hotel_id=$1", [hotel1])).rows[0].n, 2,
+    "a refused action must not write a stop sale");
+});
+
+test("S2-A3a-T02f: another tenant's hotel is refused", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const foreign = await enqueue("setStopSale", { hotelId: hotel2, dateFrom: day(10), dateTo: day(11), reason: "own idea" },
+    { tenantId: dmc1 });
+  assert.equal((await stateOf(foreign)).state, "pending");
+  await assert.rejects(decideApproval(db, foreign, user1, "approve"), /NOT_FOUND|FORBIDDEN|TENANT/);
+  assert.equal((await stateOf(foreign)).state, "pending", "a refused handler leaves the item for a human");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM hotel_stop_sales WHERE hotel_id=$1", [hotel2])).rows[0].n, 0);
+
+  const own = await enqueue("setStopSale", { hotelId: hotel1, dateFrom: day(10), dateTo: day(11), reason: "own hotel" },
+    { tenantId: dmc1 });
+  assert.equal((await decideApproval(db, own, user1, "approve"))?.state, "approved");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM hotel_stop_sales WHERE hotel_id=$1", [hotel1])).rows[0].n, 1);
+});
+
+test("S2-A3a-T06d: undo deletes only the stop sales this action created", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const id = await enqueue("setStopSale", { hotelId: hotel1, roomId: room1, dateFrom: day(11), dateTo: day(12), reason: "k2 undo" });
+  assert.equal((await stateOf(id)).state, "approved");
+  // A stop sale added after the action, by someone else, must survive the undo.
+  await db.query("INSERT INTO hotel_stop_sales(id,hotel_id,from_date,to_date,reason) VALUES($1,$2,$3,$4,'later')",
+    [randomUUID(), hotel1, day(20), day(21)]);
+
+  const undo = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [id])).rows[0];
+  assert.ok(undo, "the stop sale action must leave an undo row");
+  assert.equal((await undoAtlasAction(db, undo.id, user1)).state, "undone");
+
+  const remaining = (await db.query("SELECT reason FROM hotel_stop_sales WHERE hotel_id=$1", [hotel1])).rows.map((r: any) => r.reason);
+  assert.deepEqual(remaining, ["later"], "the undo deletes exactly its own rows");
+  assert.equal((await db.query("SELECT state FROM atlas_undo WHERE id=$1", [undo.id])).rows[0].state, "undone");
+
+  const again = await undoAtlasAction(db, undo.id, user1);
+  assert.equal(again.state, "undone", "a second undo is answered from the stored state");
+  assert.deepEqual((await db.query("SELECT reason FROM hotel_stop_sales WHERE hotel_id=$1", [hotel1])).rows.map((r: any) => r.reason), ["later"],
+    "a repeated undo must not delete anything else");
 });

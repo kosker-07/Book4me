@@ -12,6 +12,8 @@ import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
 import { platformOwnerAgency } from "./platform-owner";
+import { dailyRangeUpsertSql, reservedAboveAllotment } from "./inventory-daily";
+import { insertStopSale, stopSaleInput } from "./hotel-stop-sales";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -505,13 +507,8 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
   const starts = ranges.map(r => r.dateFrom), ends = ranges.map(r => r.dateTo);
   const result = await withTransaction(async client => {
     // Reserved nights across every range must fit the new allotment before anything is written.
-    const below = await client.query(
-      `SELECT stay_date::text AS date, reserved FROM inventory_daily
-        WHERE rate_plan_id = $1 AND reserved > $4
-          AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
-                       WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
-        ORDER BY stay_date`, [id, starts, ends, allotment]);
-    if (below.rowCount) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below.rows });
+    const below = await reservedAboveAllotment(client, id, starts, ends, allotment);
+    if (below.length) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below });
 
     const auditRows = async () => (await client.query(
       `SELECT stay_date::text AS date, price::text AS price, allotment, reserved FROM inventory_daily
@@ -523,20 +520,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
     const written = await client.query(
-      combinations
-        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
-             FROM unnest($2::date[], $3::date[]) AS r(f, t)
-           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
-             occupancy_prices = EXCLUDED.occupancy_prices
-           RETURNING stay_date`
-        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, $4::numeric, $5
-             FROM unnest($2::date[], $3::date[]) AS r(f, t)
-           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
-           RETURNING stay_date`,
+      dailyRangeUpsertSql(Boolean(combinations)),
       combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
@@ -579,27 +563,15 @@ async function ownedStopSale(hotelId: string, stopSaleId: string) {
 
 adminRouter.post("/api/admin/hotels/:id/stop-sales", ...managers, h(async (req, res) => {
   const hotelId = uuidParam(req), b = req.body || {};
-  const { roomId, fromDate, toDate } = b;
-  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || toDate < fromDate) throw httpError(400, "INVALID_DATE_RANGE");
-  if (!text(b.reason, 500)) throw httpError(400, "STOP_SALE_REASON_REQUIRED");
-  if (roomId !== undefined && roomId !== null && (typeof roomId !== "string" || !UUID_RE.test(roomId)))
-    throw httpError(400, "INVALID_ROOM");
+  const input = stopSaleInput(b.roomId, b.fromDate, b.toDate, b.reason);
   const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
-  if (roomId) {
-    const room = await pool.query("SELECT 1 FROM rooms WHERE id = $1 AND hotel_id = $2", [roomId, hotelId]);
-    if (!room.rowCount) throw httpError(404, "NOT_FOUND");
-  }
-  const id = randomUUID();
   const row = await withTransaction(async client => {
-    const inserted = (await client.query(
-      `INSERT INTO hotel_stop_sales(id, hotel_id, room_id, from_date, to_date, reason, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [id, hotelId, roomId || null, fromDate, toDate, b.reason.trim(), req.auth!.sub])).rows[0];
-    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", id,
-      { after: { hotelId, roomId: roomId || null, fromDate, toDate, reason: b.reason.trim() } });
+    const inserted = await insertStopSale(client, hotelId, input, req.auth!.sub);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", inserted.id,
+      { after: { hotelId, ...input } });
     return inserted;
   });
-  res.status(201).json(stopSaleJson({ ...row, from_date: fromDate, to_date: toDate }));
+  res.status(201).json(stopSaleJson(row));
 }));
 
 adminRouter.get("/api/admin/hotels/:id/stop-sales", ...supportManagers, h(async (req, res) => {

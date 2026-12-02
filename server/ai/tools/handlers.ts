@@ -1,6 +1,8 @@
 import { registerApprovalHandler } from "../approvals";
 import { registerAtlasUndo } from "../atlas-policy";
 import { applyQueryLimits, captureQueryLimits, restoreQueryLimits } from "../query-limits";
+import { applyAllotmentRange, captureAllotmentRange, restoreAllotmentRange } from "../../inventory-daily";
+import { deleteStopSales, insertStopSale, stopSaleIds, stopSaleInput } from "../../hotel-stop-sales";
 import type { Db } from "../store";
 import { transition } from "../../booking-transition";
 import type { PoolClient } from "pg";
@@ -18,6 +20,27 @@ const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<
 export const replyHtml = (body: string) => `<div style="font-family:Arial,sans-serif;max-width:560px">${escapeHtml(body).replace(/\r?\n/g, "<br>")}</div>`;
 const platform = (tenantId: string | null) => {
   if (tenantId !== null) throw new Error("PLATFORM_ONLY");
+};
+const isoDate = (v: unknown): string => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new Error("INVALID_DATE");
+  return v;
+};
+const allotmentCount = (v: unknown): number => {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 10000) throw new Error("INVALID_ALLOTMENT");
+  return v;
+};
+/** A tenant may only touch its own rate plans; the platform scope (null) covers every tenant. */
+const assertRatePlanInTenant = async (db: Db, ratePlanId: string, tenantId: string | null): Promise<void> => {
+  const row = (await db.query(
+    `SELECT rp.id FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id
+      WHERE rp.id = $1 AND ($2::uuid IS NULL OR h.owner_agency_id = $2)`, [ratePlanId, tenantId])).rows[0];
+  if (!row) throw new Error("NOT_FOUND");
+};
+/** A tenant may only stop sales of its own hotels. */
+const assertHotelInTenant = async (db: Db, hotelId: string, tenantId: string | null): Promise<void> => {
+  const row = (await db.query("SELECT id FROM hotels WHERE id = $1 AND ($2::uuid IS NULL OR owner_agency_id = $2)",
+    [hotelId, tenantId])).rows[0];
+  if (!row) throw new Error("NOT_FOUND");
 };
 
 /** Call this once during server startup. The approval gate owns exactly-once claims. */
@@ -51,6 +74,47 @@ export function registerPlatformApprovalHandlers(): void {
     if (!exists) throw new Error("NOT_FOUND");
     const result = await db.query("INSERT INTO ai_booking_flags(booking_id,agent_id,reason) VALUES($1,$2,$3) RETURNING id", [bookingId,a.agent_id,reason]);
     return result.rows[0]?.id;
+  });
+  // K2: the operator sets the allotment of one rate plan for a range. It never invents a price and never cuts a
+  // night below what is already booked. The captured nights are exactly the range, so undo leaves later
+  // out-of-range changes alone.
+  const allotmentRange = (a: { payload: any }) => {
+    const dateFrom = isoDate(a.payload.dateFrom), dateTo = isoDate(a.payload.dateTo);
+    if (dateTo < dateFrom) throw new Error("INVALID_DATE_RANGE");
+    return { ratePlanId: uuid(a.payload.ratePlanId), dateFrom, dateTo, allotment: allotmentCount(a.payload.allotment) };
+  };
+  registerApprovalHandler("setAllotment", async (db, a) => {
+    const { ratePlanId, dateFrom, dateTo, allotment } = allotmentRange(a);
+    await assertRatePlanInTenant(db, ratePlanId, a.tenant_id);
+    await applyAllotmentRange(db, ratePlanId, dateFrom, dateTo, allotment);
+    return `allotment ${allotment} from ${dateFrom} to ${dateTo}`;
+  });
+  registerAtlasUndo("setAllotment", {
+    capture: async (db, a) => {
+      const { ratePlanId, dateFrom, dateTo } = allotmentRange(a);
+      return captureAllotmentRange(db, ratePlanId, dateFrom, dateTo);
+    },
+    undo: async (db, row) => { await restoreAllotmentRange(db, row.before_state as any); },
+  });
+  // K1: stop sales for one room, or every room, of a hotel over an inclusive range. The rows are the only
+  // state (inventory_daily is never written), so undo deletes exactly the rows this action created.
+  const stopSaleRange = (a: { payload: any }) => ({
+    hotelId: uuid(a.payload.hotelId),
+    input: stopSaleInput(a.payload.roomId, isoDate(a.payload.dateFrom), isoDate(a.payload.dateTo), a.payload.reason),
+  });
+  registerApprovalHandler("setStopSale", async (db, a) => {
+    const { hotelId, input } = stopSaleRange(a);
+    await assertHotelInTenant(db, hotelId, a.tenant_id);
+    await insertStopSale(db, hotelId, input, null);
+    return `stop sale ${input.fromDate} to ${input.toDate}`;
+  });
+  registerAtlasUndo("setStopSale", {
+    capture: async (db, a) => ({ stopSaleIds: await stopSaleIds(db, uuid(a.payload.hotelId)) }),
+    undo: async (db, row) => {
+      const before = new Set<string>(((row.before_state as any)?.stopSaleIds ?? []).map(String));
+      const after: string[] = Array.isArray((row.after_state as any)?.stopSaleIds) ? (row.after_state as any).stopSaleIds : [];
+      await deleteStopSales(db, after.filter(id => !before.has(String(id))));
+    },
   });
   // Undo of an automatic flag removes exactly the flags this action created (after - before), so flags
   // from other actions, including later ones, stay in place.

@@ -33,6 +33,8 @@ export const TOOL_RISKS = {
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  setAllotment: "medium",
+  setStopSale: "medium",
   ...YIELD_TOOL_RISKS,
   ...ATLAS_COMMAND_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
