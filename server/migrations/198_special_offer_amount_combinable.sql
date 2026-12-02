@@ -12,6 +12,7 @@ ALTER TABLE public.special_offers ALTER COLUMN pct DROP NOT NULL;
 
 -- Drop the old CHECK and add the new one: exactly one of pct / amount_minor
 ALTER TABLE public.special_offers DROP CONSTRAINT IF EXISTS special_offers_pct_check;
+ALTER TABLE public.special_offers DROP CONSTRAINT IF EXISTS special_offers_pct_or_amount_check;
 ALTER TABLE public.special_offers ADD CONSTRAINT special_offers_pct_or_amount_check
   CHECK (
     (pct IS NOT NULL AND amount_minor IS NULL AND pct > 0 AND pct <= 100)

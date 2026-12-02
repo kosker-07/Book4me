@@ -80,22 +80,25 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   return null;
 }
 
+/** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net. */
+function applyOfferToOne(netMinor: number, date: string, offer: SpecialOffer): number {
+  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;
+  const pct = Number(offer.pct ?? 0);
+  if (Number.isFinite(pct) && pct > 0) {
+    return Math.max(0, Math.round((netMinor * (100 - pct)) / 100));
+  }
+  const amount = Number(offer.amount ?? 0);
+  if (Number.isFinite(amount) && amount > 0) {
+    return Math.max(0, netMinor - amount);
+  }
+  return netMinor;
+}
+
 /** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net.
  *  Accepts a single offer or an array (combinable offers applied sequentially). */
 export function applyOfferToNet(netMinor: number, date: string, offers: SpecialOffer[] | SpecialOffer): number {
   const list = Array.isArray(offers) ? offers : [offers];
   let result = netMinor;
-  for (const o of list) {
-    if (!inWindow(date, o.stayFrom, o.stayTo)) continue;
-    const pct = Number(o.pct ?? 0);
-    if (Number.isFinite(pct) && pct > 0) {
-      result = Math.max(0, Math.round((result * (100 - pct)) / 100));
-      continue;
-    }
-    const amount = Number(o.amount ?? 0);
-    if (Number.isFinite(amount) && amount > 0) {
-      result = Math.max(0, result - amount);
-    }
-  }
+  for (const offer of list) result = applyOfferToOne(result, date, offer);
   return result;
 }
