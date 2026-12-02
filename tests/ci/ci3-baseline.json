@@ -2221,5 +2221,39 @@
     "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
    ]
   ]
+ },
+ {
+  "id": "M377",
+  "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
+  "expect": [
+   "S2-A4-T06"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "    if (e instanceof NoProviderError) {",
+    "    if (e instanceof NoProviderError && false) {"
+   ]
+  ]
+ },
+ {
+  "id": "M380",
+  "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
+  "expect": [
+   "S2-A4-T06b"
+  ],
+  "tests": [
+   "tests/server/ai-inbound.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/jobs.ts",
+    "    }else if(result.status===\"queued_no_provider\"){",
+    "    }else if(result.status===\"queued_no_provider\" && false){"
+   ]
+  ]
  }
 ]

@@ -5,6 +5,7 @@ import type { RunResult } from "../runtime";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
 import { routedAgentModel } from "../router";
+import { raiseNoProviderAlert } from "../alerts";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
@@ -55,7 +56,7 @@ export async function runPlatformAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model }, agent, {
+    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, {
       tenantId: null, trigger: input.trigger, prompt: input.prompt,
     });
   } finally {
