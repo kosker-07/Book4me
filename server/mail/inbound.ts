@@ -69,7 +69,7 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
       console.error("complaint-mail routing failed", row.id, (e as Error).message);
       // A routing failure must never fail the webhook: record it on triage as a routing_error when
       // possible, but never let the triage write itself propagate.
-      try { await triage(deps.db, row.id, "routing_error", []); } catch { /* best effort */ }
+      try { await triage(deps.db, row.id, "routing_error", [], row.from_address); } catch { /* best effort */ }
     }
   }
   if (tenantId === null && fn === "security") {
