@@ -545,25 +545,33 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   const extra = req.body?.extra_ranges === undefined ? [] : req.body.extra_ranges;
   if (!Array.isArray(extra)) throw httpError(400, "INVALID_EXTRA_RANGE");
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
-  if (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000) throw httpError(400, "INVALID_ALLOTMENT");
+  const priceSent = typeof price !== "undefined";
+  const allotmentSent = typeof allotment !== "undefined";
+  if (!priceSent && !allotmentSent) throw httpError(400, "NOTHING_TO_UPDATE");
+  if (allotmentSent && (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000))
+    throw httpError(400, "INVALID_ALLOTMENT");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);
-  const digits = await currencyDigitsOfRatePlan(id);
-  if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
-    throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
-  const storedPrice = formatMinor(parseMinor(price, digits), digits);
+  let digits: number | undefined;
+  if (priceSent) {
+    digits = await currencyDigitsOfRatePlan(id);
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
+      throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
+  }
 
   // Optional bulk recompute (P5-G3): every occupancy key becomes base × coefficient on the same write.
   const recompute = req.body?.recomputeCombinations;
   let coefficients: Record<string, number> | null = null;
   if (recompute !== undefined && recompute !== null) {
+    if (!priceSent) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     const keys = typeof recompute === "object" && !Array.isArray(recompute) ? Object.keys(recompute) : null;
     if (!keys || keys.length === 0 || keys.length > 50) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     for (const v of Object.values(recompute))
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     coefficients = recompute as Record<string, number>;
   }
-  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
+  const storedPrice = priceSent ? formatMinor(parseMinor(price!, digits!), digits!) : undefined;
+  const combinations = coefficients ? combinationPrices(parseMinor(price!, digits!), coefficients, digits!) : null;
   if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
 
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
@@ -578,45 +586,63 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   const starts = ranges.map(r => r.dateFrom), ends = ranges.map(r => r.dateTo);
   const result = await withTransaction(async client => {
     // Reserved nights across every range must fit the new allotment before anything is written.
-    const below = await client.query(
-      `SELECT stay_date::text AS date, reserved FROM inventory_daily
-        WHERE rate_plan_id = $1 AND reserved > $4
-          AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
+    // Allotment only changes when it was sent; otherwise the stored allotment already covers reserved.
+    if (allotmentSent) {
+      const below = await client.query(
+        `SELECT stay_date::text AS date, reserved FROM inventory_daily
+          WHERE rate_plan_id = $1 AND reserved > $4
+            AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
                        WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
-        ORDER BY stay_date`, [id, starts, ends, allotment]);
-    if (below.rowCount) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below.rows });
+          ORDER BY stay_date`, [id, starts, ends, allotment!]);
+      if (below.rowCount) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below.rows });
+    }
 
     const auditRows = async () => (await client.query(
       `SELECT stay_date::text AS date, price::text AS price, allotment, reserved FROM inventory_daily
         WHERE rate_plan_id = $1
           AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
-                       WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
+                     WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
         ORDER BY stay_date`, [id, starts, ends])).rows;
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
+    // Only the fields that were sent are overwritten; unsent fields keep their stored value.
     const written = await client.query(
       combinations
         ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), $6::jsonb
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
+           LEFT JOIN LATERAL (
+             SELECT price, allotment FROM inventory_daily
+             WHERE rate_plan_id = $1 AND stay_date = d::date
+           ) ex ON true
+           WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+             allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END,
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
-        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, $4::numeric, $5
-             FROM unnest($2::date[], $3::date[]) AS r(f, t)
-           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
-           RETURNING stay_date`,
+         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+            SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
+              FROM unnest($2::date[], $3::date[]) AS r(f, t)
+            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+            LEFT JOIN LATERAL (
+              SELECT price, allotment FROM inventory_daily
+              WHERE rate_plan_id = $1 AND stay_date = d::date
+            ) ex ON true
+            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+              allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END
+            RETURNING stay_date`,
       combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
     const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
     if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
     else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    const daysWritten = written.rowCount ?? 0;
     return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      skippedNoPrice: totalDays - daysWritten,
       ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);
