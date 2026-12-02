@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -20,7 +21,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 
 // department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
 const departments = {
-  management: ["Management", 7, 5], reservations: ["Reservations", 6, 2], "product-contracts": ["Product & Contracts", 8, 3],
+  management: ["Management", 7, 5], reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 8, 3],
   "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 2], commercial: ["Commercial", 8, 4],
   operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };
@@ -39,7 +40,7 @@ async function open({ role = "system_admin", language = "en", width = 1440, page
     if (pathname === "/api/ai/agents") return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=" + start);
+  await gotoReady(page, origin + "/?page=" + start);
   if (width > 850) await expect(page.locator("#sidebar")).toBeVisible();
   else await expect(page.locator("#menuToggle")).toBeVisible();
   return page;
