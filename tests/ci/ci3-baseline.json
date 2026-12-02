@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
+    "    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -688,8 +688,8 @@
   "edits": [
    [
     "server/dmc-routes.ts",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
    ]
   ]
  },
@@ -1173,8 +1173,8 @@
   "edits": [
    [
     "server/app.ts",
-    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],",
+    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],"
    ]
   ]
  },
@@ -1332,23 +1332,23 @@
   ]
  },
  {
- "id": "M85",
- "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
- "expect": [
-  "S1-021-SS1"
- ],
- "tests": [
-  "tests/server/stop-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-   "            AND true"
+  "id": "M85",
+  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+  "expect": [
+   "S1-021-SS1"
+  ],
+  "tests": [
+   "tests/server/stop-sale.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+    "            AND true"
+   ]
   ]
- ]
-},
-{
+ },
+ {
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1660,7 +1660,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1677,7 +1677,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1699,74 +1699,74 @@
    ]
   ]
  },
-{
- "id": "M276",
- "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
- "expect": [
-  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-   "\n    const prev ="
+ {
+  "id": "M276",
+  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "expect": [
+   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+    "\n    const prev ="
+   ]
   ]
- ]
-},
-{
- "id": "M277",
- "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
- "expect": [
-  "S1-045b narrowing the scope is effective at once and closes the dropped service"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-   ""
+ },
+ {
+  "id": "M277",
+  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+  "expect": [
+   "S1-045b narrowing the scope is effective at once and closes the dropped service"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M319",
- "what": "Supplier minute cap ignored: the search calls the supplier again after the cap is reached (S4-050)",
- "expect": [
-  "S4-050a"
- ],
- "tests": [
-  "tests/server/supplier-query-limits.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/limits.ts",
-   "     WHERE supplier_query_usage_minute.count < $3\n",
-   ""
+ },
+ {
+  "id": "M319",
+  "what": "Supplier minute cap ignored: the search calls the supplier again after the cap is reached (S4-050)",
+  "expect": [
+   "S4-050a"
+  ],
+  "tests": [
+   "tests/server/supplier-query-limits.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/limits.ts",
+    "     WHERE supplier_query_usage_minute.count < $3\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M320",
- "what": "Supplier region deny list ignored: a denied destination still reaches the supplier (S4-051)",
- "expect": [
-  "S4-051a"
- ],
- "tests": [
-  "tests/server/supplier-query-limits.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/limits.ts",
-   "if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: \"REGION_DENIED\" };",
-   ""
+ },
+ {
+  "id": "M320",
+  "what": "Supplier region deny list ignored: a denied destination still reaches the supplier (S4-051)",
+  "expect": [
+   "S4-051a"
+  ],
+  "tests": [
+   "tests/server/supplier-query-limits.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/limits.ts",
+    "if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: \"REGION_DENIED\" };",
+    ""
+   ]
   ]
- ]
-},
+ },
  {
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
@@ -1801,212 +1801,339 @@
    ]
   ]
  },
-{
- "id": "M351",
- "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
- "expect": [
-  "S1-20b module off answers 404 NOT_FOUND before any model call"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/owner-routes.ts",
-   "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
-   "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M352",
- "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
- "expect": [
-  "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/tools/tenant-assistant.ts",
-   "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
-   "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+ },
+ {
+  "id": "M122",
+  "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
+  "expect": [
+   "S1-206b: a proposal tool never executes; the runtime queues it instead"
+  ],
+  "tests": [
+   "tests/server/ma1-approval-guard.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "        if (tool.risk !== \"low\") {",
+    "        if (false && tool.risk !== \"low\") {"
+   ]
   ]
- ]
-},
-{
- "id": "M353",
- "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
- "expect": [
-  "S1-20b module off answers 404 NOT_FOUND before any model call",
-  "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
-  "ASSIST-T7 an operator toggle set off closes a module the package includes"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/tenant.ts",
-   "  return permission && fromRow(permission) ? \"on\" : \"off\";",
-   "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+ },
+ {
+  "id": "M123",
+  "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
+  "expect": [
+   "S1-207b: both channels write audit entries with actor, channel and agent"
+  ],
+  "tests": [
+   "tests/server/ma1-approval-guard.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/conversations.ts",
+    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+   ]
   ]
- ]
-},
-{
- "id": "M354",
- "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
- "expect": [
-  "ASSIST-T8 a null-tenant context cannot read anything"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/tools/tenant-assistant.ts",
-   "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
-   "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+ },
+ {
+  "id": "M262",
+  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+  "expect": [
+   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+    "            o.name AS seller,"
+   ]
   ]
- ]
-},
-{
- "id": "M355",
- "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
- "expect": [
-  "ASSIST-T9 a row sold by another agency hides that seller's price and name"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/tools/tenant-assistant.ts",
-   "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
-   "  b.total::text AS total, b.currency,"
+ },
+ {
+  "id": "M263",
+  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+  "expect": [
+   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ",
+    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+   ]
   ]
- ]
-},
-{
- "id": "M373",
- "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
- "expect": [
-  "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/tenant.ts",
-   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
-   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
+ },
+ {
+  "id": "M382",
+  "what": "S1-347 product write falls back to the child agency when the parent link is gone",
+  "expect": [
+   "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+   "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
+  ],
+  "tests": [
+   "tests/server/prod-perm.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
+    "    if (!parent) return req.auth!.agencyId as string;"
+   ]
   ]
- ]
-},
-{
- "id": "M375",
- "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
- "expect": [
-  "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
- ],
- "tests": [
-  "tests/server/assist-tenant.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/tenant.ts",
-   "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
-   "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+ },
+ {
+  "id": "M102",
+  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
+  "expect": [
+   "S1-187"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "  const mask = !operator && !sameTenant;",
+    "  const mask = false;"
+   ]
   ]
- ]
-},
-{
- "id": "M372",
- "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
- "expect": [
-  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
- ],
- "tests": [
-  "tests/server/ai-owner.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/registry.ts",
-   "  findRecord: \"low\",\n",
-   ""
+ },
+ {
+  "id": "M225",
+  "what": "SEARCH-STATE: herhangi bir sonuç yoksa (tamamlayıcı kaynak atlanmış olsa bile) no_offer döner, partial kaybolur",
+  "expect": [
+   "SEARCH-STATE-3: an empty search with a skipped supplier is partial, not no_offer",
+   "SEARCH-STATE-4: own winners with a skipped supplier is partial",
+   "SEARCH-STATE-5: supplier offers alone are ok when the supplier answered"
+  ],
+  "tests": [
+   "tests/server/search-state.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-state.ts",
+    "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
+    "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
+   ]
   ]
- ]
-},
-{
- "id": "M122",
- "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
- "expect": [
-  "S1-206b: a proposal tool never executes; the runtime queues it instead"
- ],
- "tests": [
-  "tests/server/ma1-approval-guard.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/runtime.ts",
-   "        if (tool.risk !== \"low\") {",
-   "        if (false && tool.risk !== \"low\") {"
+ },
+ {
+  "id": "M226",
+  "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
+  "expect": [
+   "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
+  ],
+  "tests": [
+   "tests/server/search-state.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
+   ]
   ]
- ]
-},
-{
- "id": "M123",
- "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
- "expect": [
-  "S1-207b: both channels write audit entries with actor, channel and agent"
- ],
- "tests": [
-  "tests/server/ma1-approval-guard.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/conversations.ts",
-   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
-   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+ },
+ {
+  "id": "M295",
+  "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
+  "expect": [
+   "S1-185e"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "      const done = await withTransaction<Escalation | null>(async client => {",
+    "      const done = await (async (client: any) => {"
+   ],
+   [
+    "server/crm/cases.ts",
+    "      });\n      if (done) out.push(done);",
+    "      })(db);\n      if (done) out.push(done);"
+   ]
   ]
- ]
-},
-{
- "id": "M262",
- "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
- "expect": [
-  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/report-routes.ts",
-   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
-   "            o.name AS seller,"
+ },
+ {
+  "id": "M176",
+  "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
+  "expect": [
+   "S1-032b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
+    "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
+   ]
   ]
- ]
-},
-{
- "id": "M263",
- "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
- "expect": [
-  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/dmc-routes.ts",
-   "WHERE type='sub' AND parent_agency_id=$1 AND ",
-   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+ },
+ {
+  "id": "M177",
+  "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
+  "expect": [
+   "S1-035b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    }, agencyId, \"SERIALIZABLE\");",
+    "    }, agencyId);"
+   ]
   ]
- ]
-},
+ },
+ {
+  "id": "M351",
+  "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
+  "expect": [
+   "S1-20b module off answers 404 NOT_FOUND before any model call"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/owner-routes.ts",
+    "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
+    "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+   ]
+  ]
+ },
+ {
+  "id": "M352",
+  "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
+  "expect": [
+   "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+    "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+   ]
+  ]
+ },
+ {
+  "id": "M353",
+  "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
+  "expect": [
+   "S1-20b module off answers 404 NOT_FOUND before any model call",
+   "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
+   "ASSIST-T7 an operator toggle set off closes a module the package includes"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "  return permission && fromRow(permission) ? \"on\" : \"off\";",
+    "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+   ]
+  ]
+ },
+ {
+  "id": "M354",
+  "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
+  "expect": [
+   "ASSIST-T8 a null-tenant context cannot read anything"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
+    "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+   ]
+  ]
+ },
+ {
+  "id": "M355",
+  "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
+  "expect": [
+   "ASSIST-T9 a row sold by another agency hides that seller's price and name"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
+    "  b.total::text AS total, b.currency,"
+   ]
+  ]
+ },
+ {
+  "id": "M373",
+  "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
+  "expect": [
+   "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
+    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
+   ]
+  ]
+ },
+ {
+  "id": "M375",
+  "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
+  "expect": [
+   "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+    "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+   ]
+  ]
+ },
  {
   "id": "M321",
   "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
@@ -2040,66 +2167,7 @@
     "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
    ]
   ]
- }
-,
-{
- "id": "M382",
- "what": "S1-347 product write falls back to the child agency when the parent link is gone",
- "expect": [
-  "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
-  "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
- ],
- "tests": [
-  "tests/server/prod-perm.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/admin-routes.ts",
-   "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
-   "    if (!parent) return req.auth!.agencyId as string;"
-  ]
- ]
-}
-,
- {
-  "id": "M102",
-  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
-  "expect": [
-   "S1-187"
-  ],
-  "tests": [
-   "tests/server/crm4a-cases.test.ts"
-  ],
-  "edits": [
-   [
-    "server/crm/cases.ts",
-    "  const mask = !operator && !sameTenant;",
-    "  const mask = false;"
-   ]
-  ]
  },
-{
- "id": "M295",
- "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
- "expect": [
-  "S1-185e"
- ],
- "tests": [
-  "tests/server/crm4a-cases.test.ts"
- ],
- "edits": [
-  [
-   "server/crm/cases.ts",
-   "      const done = await withTransaction<Escalation | null>(async client => {",
-   "      const done = await (async (client: any) => {"
-  ],
-  [
-   "server/crm/cases.ts",
-   "      });\n      if (done) out.push(done);",
-   "      })(db);\n      if (done) out.push(done);"
-  ]
- ]
-},
  {
   "id": "M411",
   "what": "S1-350 /api/me stops sending the caller's own e-mail and full name",
@@ -2135,7 +2203,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M413",
   "what": "S1-350k the name-only PATCH resurrects the status write: it sets active again, so a concurrent activation is silently undone",
   "expect": [
