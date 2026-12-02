@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
+    "    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -2183,6 +2183,42 @@
     "server/admin-routes.ts",
     "      ? \"UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name\"",
     "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
+   ]
+  ]
+ },
+ {
+  "id": "M225",
+  "what": "SEARCH-STATE: herhangi bir sonuç yoksa (tamamlayıcı kaynak atlanmış olsa bile) no_offer döner, partial kaybolur",
+  "expect": [
+   "SEARCH-STATE-3: an empty search with a skipped supplier is partial, not no_offer",
+   "SEARCH-STATE-4: own winners with a skipped supplier is partial",
+   "SEARCH-STATE-5: supplier offers alone are ok when the supplier answered"
+  ],
+  "tests": [
+   "tests/server/search-state.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-state.ts",
+    "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
+    "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
+   ]
+  ]
+ },
+ {
+  "id": "M226",
+  "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
+  "expect": [
+   "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
+  ],
+  "tests": [
+   "tests/server/search-state.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
+    "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
    ]
   ]
  }
