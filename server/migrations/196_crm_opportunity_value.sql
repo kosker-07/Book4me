@@ -16,3 +16,7 @@ ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_value_non_negativ
 ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_value_currency;
 ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_value_currency
   CHECK (value IS NULL OR currency IS NOT NULL);
+
+ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_currency_format;
+ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_currency_format
+  CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$');
