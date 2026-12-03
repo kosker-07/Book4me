@@ -286,13 +286,22 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
+  // Only check for capacity if the preview flagged rooms as missing capacity (new path imports)
+  const capacityMissing = imp.preview.capacityMissing ?? [];
   const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
-  const missing: { hotel: string; room: string }[] = [];
-  for (const index of selected) {
-    const p = plans[index]!;
-    for (const r of p.rooms) if (!r.capacity && !capacityFor(p.name, r.name)) missing.push({ hotel: p.name, room: r.name });
+  if (capacityMissing.length > 0) {
+    const missing: { hotel: string; room: string }[] = [];
+    for (const index of selected) {
+      const p = plans[index]!;
+      for (const r of p.rooms) {
+        const roomKey = `${p.name}!${r.name}`;
+        if (capacityMissing.some((m: { hotel: string; room: string }) => `${m.hotel}!${m.room}` === roomKey) && !r.capacity && !capacityFor(p.name, r.name)) {
+          missing.push({ hotel: p.name, room: r.name });
+        }
+      }
+    }
+    if (missing.length) throw httpError(409, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   }
-  if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
@@ -336,7 +345,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       let nightsWritten = 0, ratePlans = 0;
       const capacityKept: string[] = [];
       for (const r of p.rooms) {
-        const capacity = capacityFor(p.name, r.name) ?? r.capacity!;
+        const capacity = capacityFor(p.name, r.name) ?? r.capacity ?? { adults: 2, children: 0, infants: 0 };
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
         if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, description, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
           [hotel.id, r.name, r.description, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
