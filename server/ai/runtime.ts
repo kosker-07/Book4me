@@ -2,7 +2,6 @@
 // approval gate. Low-risk tools run directly; medium/high-risk tools are never executed by the agent, they are
 // queued for a human and the agent is told so. The model loop itself sits behind ModelClient.
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
-import { NoProviderError } from "./router";
 
 export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
@@ -17,17 +16,12 @@ export interface RunStore {
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
-export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded" | "queued_no_provider";
+export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: {
-  store: RunStore;
-  model: ModelClient;
-  /** Called when no provider is eligible: the run is queued and the owner is told once per day. */
-  onNoProvider?: (info: { runId: string; agentId: string; tenantId: string | null }) => void | Promise<void>;
-}, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
@@ -86,13 +80,6 @@ export async function runAgent(deps: {
     }
     return end("step_limit", text);
   } catch (e) {
-    // No eligible provider is a queue condition, not a failure: the job waits for an operator and the owner
-    // is alerted once per day. Every other error stays a failed run.
-    if (e instanceof NoProviderError) {
-      try { await deps.onNoProvider?.({ runId, agentId: agent.id, tenantId: input.tenantId }); }
-      catch (alertError) { console.warn("ai runtime: no-provider alert failed:", String((alertError as Error)?.message ?? alertError).slice(0, 300)); }
-      return end("queued_no_provider", text, "AI_NO_PROVIDER");
-    }
     return end("failed", text, String((e as Error).message).slice(0, 300));
   }
 }

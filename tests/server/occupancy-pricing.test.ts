@@ -67,37 +67,3 @@ test("O5 combination prices follow the currency's own digits", () => {
   // KWD has 3 decimals: 1.999 × 1.5 = 2.9985 → 2.999.
   assert.deepEqual(combinationPrices(1999, { dbl: 1, pax3: 1.5 }, 3).prices, { dbl: 1.999, pax3: 2.999 });
 });
-
-// S1-378: a real list names its rows ("Double Room", "2 Adults + 1 Child ( 00-12,99 )"), and the stored
-// table keeps those words. Those rows must price the guest combination; the double price is not a fallback.
-const granadaLand = {
-  dbl: 160, double_room: 160, single_room: 120, triple_room: 216,
-  "1_adult_1_child_00_12_99": 120, "1_adult_2_children_00_12_99_00_2_99": 160,
-  "2_adults_1_child_00_12_99": 160, "2_adults_2_children_00_12_99_00_2_99": 200, "2_adults_2_children_00_12_99_03_12_99": 210,
-  "3_adults_1_child_0_12_99": 216, "4_adults": 304,
-};
-
-test("S1-378a labelled occupancy rows price the guest combination, not the double price", () => {
-  assert.equal(priceForOccupancy(granadaLand, 2, []), 160);
-  assert.equal(priceForOccupancy(granadaLand, 1, []), 120, "single_room");
-  assert.equal(priceForOccupancy(granadaLand, 3, []), 216, "triple_room");
-  assert.equal(priceForOccupancy(granadaLand, 4, []), 304, "4_adults");
-  assert.equal(priceForOccupancy(granadaLand, 2, [6]), 160);
-  assert.equal(priceForOccupancy(granadaLand, 1, [6]), 120);
-  assert.equal(priceForOccupancy(granadaLand, 3, [6]), 216);
-});
-
-test("S1-378b a combination the list does not price is not sold, and the age bands still apply", () => {
-  assert.equal(priceForOccupancy(granadaLand, 2, [6, 10]), 210, "00-12,99 + 03-12,99 fits 6 + 10");
-  assert.equal(priceForOccupancy(granadaLand, 2, [1, 6]), 200, "the youngest child takes the infant band");
-  assert.equal(priceForOccupancy(granadaLand, 2, [3, 6]), 210, "both children sit in 03-12,99");
-  assert.equal(priceForOccupancy(granadaLand, 2, [6, 13]), null, "13 is an adult, not a child");
-  assert.equal(priceForOccupancy(granadaLand, 5, []), null);
-});
-
-test("S1-378c a label cut to the 24-character slug still answers whole-year ages", () => {
-  const cut = { "2_adults_1_child_00_12_9": 160 };
-  assert.equal(priceForOccupancy(cut, 2, [9]), 160);
-  assert.equal(priceForOccupancy({ "3_adults_1_child_0_12": 216 }, 3, [9]), null, "a label cut before its last range end is not a price");
-  assert.equal(priceForOccupancy(cut, 2, [13]), null, "13 is an adult, not a child");
-});

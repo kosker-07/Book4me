@@ -130,17 +130,13 @@ beforeEach(async () => {
   setHotelbedsClientForTests(null);
   await db.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
     bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
-    login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters,
-    marketplace_distribution_rules CASCADE`);
+    login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
   await clearLimitState();
 
   agency = randomUUID(); subAgency = randomUUID(); hotel = randomUUID(); plan = randomUUID();
   const secret = process.env.SESSION_SECRET!;
   await db.query("INSERT INTO agencies(id,name,type) VALUES ($1,'Limit DMC','master')", [agency]);
   await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Limit Sub','sub',$2)", [subAgency, agency]);
-  // HB-GRANT composition: supplier offers are gated by a distribution grant; limits only apply to a
-  // visible supplier, so the fixture opens hotelbeds to the searched sub-agency like a real operator would.
-  await db.query("INSERT INTO marketplace_distribution_rules(supplier, buyer_agency_id, effect, active, platform_margin_percent) VALUES ('hotelbeds', $1, 'allow', true, 0)", [subAgency]);
 
   const users: [string, string, string | null][] = [
     ["system_admin", "operator", null],

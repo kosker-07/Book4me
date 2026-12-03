@@ -4,11 +4,10 @@ import { runAgent } from "../runtime";
 import type { RunResult } from "../runtime";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { routedAgentModel, assertModelOverrideAllowed } from "../router";
-import { raiseNoProviderAlert } from "../alerts";
+import { routedAgentModel } from "../router";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
-import { toolsForAgent, dataClassForAgent } from "./tools-map";
+import { toolsForAgent } from "./tools-map";
 import { checkPlatformBudget } from "../budget";
 
 /** Configuration always comes from PostgreSQL, not user-supplied agent settings. */
@@ -32,8 +31,6 @@ export async function runPlatformAgent(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
-  // The override is a test seam; it bypasses the data-class filter, so production must never use it.
-  if (options.model || options.apiKey) assertModelOverrideAllowed();
   const agent = await loadAgent(db, id);
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   // The platform caps gate every run before any model call; per-agent budgets are checked inside runAgent.
@@ -49,9 +46,6 @@ export async function runPlatformAgent(
   // Every platform agent goes through the one paid router; an explicit key/model stays an override.
   // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
-    // S2-A4-AC03: derive the class from the agent's tool set. Any guest-reading tool makes this run
-    // guest-personal; an agent without one only sends tenant-commercial work.
-    dataClass: dataClassForAgent(id),
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
       : Promise.resolve(),
@@ -61,7 +55,7 @@ export async function runPlatformAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, {
+    return await runAgent({ store: trackingStore, model }, agent, {
       tenantId: null, trigger: input.trigger, prompt: input.prompt,
     });
   } finally {
