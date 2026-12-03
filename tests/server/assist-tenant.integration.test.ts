@@ -246,11 +246,24 @@ test("ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
   };
   const runs = [dmc, sub, dmc, sub].map(t =>
     runTenantAssistant(db, t, { trigger: "assistant", prompt: "parallel" }, { model: slow }));
-  // Claims happen before any model call, so every accepted run is parked here while they all commit.
-  await new Promise(r => setTimeout(r, 150));
-  const open = (await db.query(
+  // Claims serialize on the quota owner's row lock: wait until all four claims are decided
+  // (exactly one row still reserved, the other three runs already resolved budget_exceeded)
+  // instead of a fixed sleep, then release the winning run. Poll at most 5 s in 25 ms steps.
+  let decided = false;
+  const settled = new Set<number>();
+  runs.forEach((p, i) => p.then(() => settled.add(i)));
+  const stopAt = Date.now() + 5000;
+  for (;;) {
+    const open = (await db.query(
+      "SELECT COUNT(*)::int AS n FROM ai_quota_reservations WHERE state='reserved'")).rows[0].n;
+    if (open === 1 && settled.size === 3) { decided = true; break; }
+    if (Date.now() >= stopAt) break;
+    await new Promise(r => setTimeout(r, 25));
+  }
+  assert.ok(decided, "all four quota claims decided within 5 s: one reserved row, three budget_exceeded");
+  const openBudget = (await db.query(
     "SELECT COALESCE(SUM(budget),0)::int AS n FROM ai_quota_reservations WHERE state='reserved'")).rows[0].n;
-  assert.ok(open <= 300, `open reservations ${open} must never exceed the shared quota 300`);
+  assert.ok(openBudget <= 300, `open reservations ${openBudget} must never exceed the shared quota 300`);
   release();
   const results = await Promise.all(runs);
   assert.equal(results.filter(r => r.status !== "budget_exceeded").length, 1,
