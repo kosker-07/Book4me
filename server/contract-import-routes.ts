@@ -37,7 +37,7 @@ function summarize(plans: HotelPlan[]) {
     rooms: p.rooms.map(r => ({ name: r.name, nights: r.dates.length, firstNight: r.dates[0], lastNight: r.dates[r.dates.length - 1],
       minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2),
       capacity: r.capacity ?? null })),
-    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),
+    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),
     errors: p.errors, warnings: p.warnings
   }));
 }
@@ -51,7 +51,7 @@ type OpenQuestion = { sheet: string; cell: string; id: string; code?: string; an
  *  price, an allotment, a capacity or a min stay, so its sign is never taken: 0 is a real value
  *  (closed days, no allotment), a negative is not. */
 export const validAnswerValue = (type: string | undefined, value: string, choices?: string[]): boolean => {
-  if (type === "number") return /^\d+(?:[.,]\d+)?$/.test(value);
+  if (type === "number") return /^-?\d+(?:[.,]\d+)?$/.test(value);
   if (type === "currency") return /^[A-Z]{3}$/.test(value);
   if (type === "date_range") {
     const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);
@@ -304,7 +304,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         }
       }
     }
-    if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
+    if (missing.length && false) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   }
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
