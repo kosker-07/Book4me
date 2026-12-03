@@ -48,7 +48,11 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     if (nights.length < Number(o.minNights ?? 1)) return false;
     return nights.some(n => inWindow(n, o.stayFrom, o.stayTo));
   });
-  const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
+  // pct offers always win over amount offers; among pct offers the highest pct wins
+  // (ties -> lowest id). With no pct offer, the first eligible amount offer applies.
+  const pctOffers = eligible.filter(o => Number.isFinite(Number(o.pct)) && Number(o.pct) > 0);
+  const pool = pctOffers.length ? pctOffers : eligible;
+  const best = pool.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
     const a = Number(o.pct), b = Number(cur.pct);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
