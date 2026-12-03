@@ -357,7 +357,7 @@ function parseCapacity(text: string | null): RoomCapacity | null {
   // "2 Adult + 1 CHD", "3 Adult", "4 Adult or 3 Adult + 1 CHD"
   for (const m of u.matchAll(/(\d+)\s*(?:adults?|adl|ad)\b(?:\s*\+\s*(\d+)\s*(?:chd|child|children)\b)?/g)) {
     adults = Math.max(adults, Number(m[1]));
-    if (m[2]) children = Math.max(children, 0);
+    if (m[2]) children = Math.max(children, Number(m[2]));
   }
   // "Max 2+2 or 3+1"
   for (const m of u.matchAll(/(\d+)\s*\+\s*(\d+)/g)) {
@@ -829,7 +829,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
           // unit-rate row is the unit's own price, so it may serve as the base.
           const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
             .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
-          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate ?? Object.values(words)[0];
+          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
           if (dbl === undefined) { missingDouble = true; }
           if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
             warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
