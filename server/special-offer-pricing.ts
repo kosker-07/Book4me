@@ -66,7 +66,8 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
 
   const bestNonComb = nonComb.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct), b = Number(cur.pct);
+    const a = offerSavings(o, nightPrices, nights);
+    const b = offerSavings(cur, nightPrices, nights);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
 
