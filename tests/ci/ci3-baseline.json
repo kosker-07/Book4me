@@ -2290,97 +2290,92 @@
     "  return \"tenant-commercial\";"
    ]
   ]
+ },
+ {
+  "id": "M414",
+  "what": "S1-375 the confirm no longer stops on a room whose capacity the file did not state",
+  "expect": [
+   "S1-375"
+  ],
+  "tests": [
+   "tests/server/contract-import.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "    if (missing.length) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
+    "    if (missing.length && false) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
+   ]
+  ]
+ },
+ {
+  "id": "M415",
+  "what": "S1-374b the child count in the capacity note is dropped, so an extra bed is never allowed",
+  "expect": [
+   "S1-374b"
+  ],
+  "tests": [
+   "tests/server/contract-import.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import/grid-reader.ts",
+    "    if (m[2]) children = Math.max(children, Number(m[2]));",
+    "    if (m[2]) children = Math.max(children, 0);"
+   ]
+  ]
+ },
+ {
+  "id": "M416",
+  "what": "S1-374b/S1-375 the preview inverts its capacity question: it names the rooms that already state a capacity",
+  "expect": [
+   "S1-374b",
+   "S1-375"
+  ],
+  "tests": [
+   "tests/server/contract-import.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),",
+    "    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),"
+   ]
+  ]
+ },
+ {
+  "id": "M417",
+  "what": "S1-377h a period with no two-adult line takes the first other line as the room price",
+  "expect": [
+   "S1-377h",
+   "S1-377j"
+  ],
+  "tests": [
+   "tests/server/contract-formats.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import/grid-reader.ts",
+    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;",
+    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate ?? Object.values(words)[0];"
+   ]
+  ]
+ },
+ {
+  "id": "M418",
+  "what": "S1-379b a number answer takes a sign again (negative amount)",
+  "expect": [
+   "S1-379b"
+  ],
+  "tests": [
+   "tests/server/contract-formats.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (type === \"number\") return /^\\d+(?:[.,]\\d+)?$/.test(value);",
+    "  if (type === \"number\") return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
+   ]
+  ]
  }
-,
-  {
-    "id": "M414",
-    "what": "S1-375 the confirm no longer stops on a room whose capacity the file did not state",
-    "expect": [
-     "S1-375"
-    ],
-    "tests": [
-     "tests/server/contract-import.integration.test.ts"
-    ],
-    "edits": [
-     [
-      "server/contract-import-routes.ts",
-      "    if (missing.length) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
-      "    if (missing.length && false) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
-     ]
-    ]
-  }
-,
-  {
-    "id": "M415",
-    "what": "S1-374b the child count in the capacity note is dropped, so an extra bed is never allowed",
-    "expect": [
-     "S1-374b"
-    ],
-    "tests": [
-     "tests/server/contract-import.integration.test.ts"
-    ],
-    "edits": [
-     [
-      "server/contract-import/grid-reader.ts",
-      "    if (m[2]) children = Math.max(children, Number(m[2]));",
-      "    if (m[2]) children = Math.max(children, 0);"
-     ]
-    ]
-  }
-,
-  {
-    "id": "M416",
-    "what": "S1-374b/S1-375 the preview inverts its capacity question: it names the rooms that already state a capacity",
-    "expect": [
-     "S1-374b",
-     "S1-375"
-    ],
-    "tests": [
-     "tests/server/contract-import.integration.test.ts"
-    ],
-    "edits": [
-     [
-      "server/contract-import-routes.ts",
-      "    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),",
-      "    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),"
-     ]
-    ]
-  }
-,
-  {
-    "id": "M417",
-    "what": "S1-377h a period with no two-adult line takes the first other line as the room price",
-    "expect": [
-     "S1-377h",
-     "S1-377j"
-    ],
-    "tests": [
-     "tests/server/contract-formats.integration.test.ts"
-    ],
-    "edits": [
-     [
-      "server/contract-import/grid-reader.ts",
-      "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;",
-      "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate ?? Object.values(words)[0];"
-     ]
-    ]
-  }
-,
-  {
-    "id": "M418",
-    "what": "S1-379b a number answer takes a sign again (negative amount)",
-    "expect": [
-     "S1-379b"
-    ],
-    "tests": [
-     "tests/server/contract-formats.integration.test.ts"
-    ],
-    "edits": [
-     [
-      "server/contract-import-routes.ts",
-      "  if (type === \"number\") return /^\\d+(?:[.,]\\d+)?$/.test(value);",
-      "  if (type === \"number\") return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
-     ]
-    ]
-  }
 ]
