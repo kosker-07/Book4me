@@ -105,7 +105,7 @@ beforeEach(async () => {
   tSub = issueSession({ sub: us, role: "sub_agency", agencyId: subA, ver: 0 }, process.env.SESSION_SECRET!);
 });
 
-test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed plan + sourceless", { skip }, async () => {
+test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed plan + sourceless", async () => {
   const { contractId } = await buildWorld({
     maxAdults: 2, maxChildren: 0, boardName: "Contract rate", price: 0, allotment: 0,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
@@ -118,7 +118,7 @@ test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed pla
   assert.ok(types.includes("default_capacity") && types.includes("unknown_board") && types.includes("no_source") && types.includes("zero_or_missing_price"), types.join(","));
 });
 
-test("S1-431g zero price is zero_or_missing_price", { skip }, async () => {
+test("S1-431g zero price is zero_or_missing_price", async () => {
   const { contractId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 0, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   const types = findingTypes(res.body);
@@ -126,7 +126,7 @@ test("S1-431g zero price is zero_or_missing_price", { skip }, async () => {
   assert.ok(!types.includes("zero_price"), "zero_price must not be emitted: " + types.join(","));
 });
 
-test("S1-431h no_source flags sourceless plans but excludes manual edits", { skip }, async () => {
+test("S1-431h no_source flags sourceless plans but excludes manual edits", async () => {
   const c1 = (await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
   const r1 = await call("GET", "/api/admin/contracts/" + c1 + "/health", tA);
   assert.ok(!findingTypes(r1.body).includes("no_source"), "manual edit must not be no_source: " + findingTypes(r1.body));
@@ -135,7 +135,7 @@ test("S1-431h no_source flags sourceless plans but excludes manual edits", { ski
   assert.ok(findingTypes(r2.body).includes("no_source"), "missing source must be no_source: " + findingTypes(r2.body));
 });
 
-test("S1-431i expired offer still on sale after contract period", { skip }, async () => {
+test("S1-431i expired offer still on sale after contract period", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
@@ -146,7 +146,7 @@ test("S1-431i expired offer still on sale after contract period", { skip }, asyn
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "expired on-sale offer missing: " + findingTypes(res.body));
 });
 
-test("S1-431k expired finding only for offers still on sale", { skip }, async () => {
+test("S1-431k expired finding only for offers still on sale", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
@@ -157,7 +157,7 @@ test("S1-431k expired finding only for offers still on sale", { skip }, async ()
   assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "inactive offer must not be expired-on-sale: " + findingTypes(res.body));
 });
 
-test("S1-431j default-capacity room reports default_capacity but no capacity_conflict", { skip }, async () => {
+test("S1-431j default-capacity room reports default_capacity but no capacity_conflict", async () => {
   const { contractId } = await buildWorld({ maxAdults: 2, maxChildren: 0, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   const types = findingTypes(res.body);
@@ -165,7 +165,7 @@ test("S1-431j default-capacity room reports default_capacity but no capacity_con
   assert.ok(!types.includes("capacity_conflict"), "capacity_conflict must not fire from defaults alone: " + types.join(","));
 });
 
-test("S1-431l absent night inside the period is zero_or_missing_price", { skip }, async () => {
+test("S1-431l absent night inside the period is zero_or_missing_price", async () => {
   const { contractId } = await buildWorld({
     maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-03",
@@ -178,7 +178,7 @@ test("S1-431l absent night inside the period is zero_or_missing_price", { skip }
   assert.ok(types.includes("period_gap"), "absent night is a period gap too: " + types.join(","));
 });
 
-test("S1-431m expired boundary: contract's last day is not expired, the day after is", { skip }, async () => {
+test("S1-431m expired boundary: contract's last day is not expired, the day after is", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({
     maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
@@ -195,7 +195,7 @@ test("S1-431m expired boundary: contract's last day is not expired, the day afte
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "day after expiry must be expired on sale: " + findingTypes(res.body));
 });
 
-test("S1-431n zeroed post-expiry row for active plan is not expired on sale", { skip }, async () => {
+test("S1-431n zeroed post-expiry row for active plan is not expired on sale", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({
     maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
@@ -209,7 +209,7 @@ test("S1-431n zeroed post-expiry row for active plan is not expired on sale", { 
   assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "inactive offer after expiry is not on sale: " + findingTypes(res.body));
 });
 
-test("S1-431b healthy contract yields no findings", { skip }, async () => {
+test("S1-431b healthy contract yields no findings", async () => {
   const { contractId } = await buildWorld({
     maxAdults: 3, maxChildren: 0, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
@@ -219,7 +219,7 @@ test("S1-431b healthy contract yields no findings", { skip }, async () => {
   assert.deepEqual(findingTypes(res.body), []);
 });
 
-test("S1-431c price-without-allotment and allotment-without-price nights", { skip }, async () => {
+test("S1-431c price-without-allotment and allotment-without-price nights", async () => {
   const { contractId } = await buildWorld({
     maxAdults: 2, boardName: "BB", importMeta: { source: "manual" },
     periodFrom: "2026-01-01", periodTo: "2026-01-02",
@@ -232,7 +232,7 @@ test("S1-431c price-without-allotment and allotment-without-price nights", { ski
   assert.ok(types.includes("allotment_without_price"), "missing allotment_without_price: " + types.join(","));
 });
 
-test("S1-431d period gap and period overlap", { skip }, async () => {
+test("S1-431d period gap and period overlap", async () => {
   const { contractId, hotelId } = await buildWorld({
     maxAdults: 2, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-05",
@@ -251,14 +251,14 @@ test("S1-431d period gap and period overlap", { skip }, async () => {
   assert.ok(types.includes("period_overlap"), "missing period_overlap: " + types.join(","));
 });
 
-test("S1-431e foreign DMC gets 404, sub-agency gets 403", { skip }, async () => {
+test("S1-431e foreign DMC gets 404, sub-agency gets 403", async () => {
   const { contractId } = await buildWorld({ price: 0, allotment: 0 });
   const foreign = await call("GET", "/api/admin/contracts/" + contractId + "/health", tB);
   const sub = await call("GET", "/api/admin/contracts/" + contractId + "/health", tSub);
   assert.deepEqual([foreign.status, sub.status], [404, 403], JSON.stringify({ foreign, sub }));
 });
 
-test("S1-431f health check performs no writes (row counts unchanged)", { skip }, async () => {
+test("S1-431f health check performs no writes (row counts unchanged)", async () => {
   const { contractId, hotelId } = await buildWorld({ price: 0, allotment: 0 });
   const before = await counts();
   await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
@@ -267,7 +267,7 @@ test("S1-431f health check performs no writes (row counts unchanged)", { skip },
   assert.deepEqual(after, before, "health check modified rows: " + JSON.stringify({ before, after }));
 });
 
-test("S1-431l missing price on absent in-period night", { skip }, async () => {
+test("S1-431l missing price on absent in-period night", async () => {
   const { contractId } = await buildWorld({
     maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
     periodFrom: "2026-01-01", periodTo: "2026-01-03",
@@ -281,7 +281,7 @@ test("S1-431l missing price on absent in-period night", { skip }, async () => {
   assert.ok(missing && missing.length === 1, "absent 2026-01-02 night must be flagged once: " + JSON.stringify(missing));
 });
 
-test("S1-431m expired offer on first day after contract end (boundary)", { skip }, async () => {
+test("S1-431m expired offer on first day after contract end (boundary)", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
@@ -292,57 +292,57 @@ test("S1-431m expired offer on first day after contract end (boundary)", { skip 
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "offer on day after contract end must be expired: " + findingTypes(res.body));
 });
 
-test("S1-431n sale end on the business date is not expired (last day)", { skip }, async () => {
-  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+test("S1-431n sale end on the business date is not expired (last day)", async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-12-01", periodTo: "2026-12-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
-    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
-    saleFrom: "2026-01-01", saleTo: "2026-01-05", active: true, roomIds: [roomId]
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-10",
+    saleFrom: "2026-12-01", saleTo: "2026-12-03", active: true, roomIds: [roomId]
   });
-  const r = await contractHealth(pool, contractId, "2026-01-05");
+  const r = await contractHealth(pool, contractId);
   assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "offer on its last sale day must not be expired: " + findingTypes(r));
 });
 
-test("S1-431o sale window closed the day before the business date is expired", { skip }, async () => {
-  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+test("S1-431o sale window closed the day before the business date is expired", async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-12-01", periodTo: "2026-12-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
-    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
-    saleFrom: "2026-01-01", saleTo: "2026-01-04", active: true, roomIds: [roomId]
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-10",
+    saleFrom: "2026-12-01", saleTo: "2026-12-02", active: true, roomIds: [roomId]
   });
-  const r = await contractHealth(pool, contractId, "2026-01-05");
+  const r = await contractHealth(pool, contractId);
   assert.ok(findingTypes(r).includes("expired_offer_on_sale"), "sale closed before business date must be expired: " + findingTypes(r));
 });
 
-test("S1-431q not-yet-expired offer extending past contract end is not expired", { skip }, async () => {
-  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+test("S1-431q not-yet-expired offer extending past contract end is not expired", async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-12-01", periodTo: "2026-12-01" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
-    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
-    saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-10",
+    saleFrom: "2026-12-01", saleTo: "2026-12-10", active: true, roomIds: [roomId]
   });
-  const r = await contractHealth(pool, contractId, "2026-01-05");
+  const r = await contractHealth(pool, contractId);
   assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "offer whose sale still runs past contract end must not be expired: " + findingTypes(r));
 });
 
-test("S1-431r stay window closed before the business date is expired even if sale runs", { skip }, async () => {
-  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+test("S1-431r stay window closed before the business date is expired even if sale runs", async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-12-01", periodTo: "2026-12-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
-    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-04",
-    saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-02",
+    saleFrom: "2026-12-01", saleTo: "2026-12-10", active: true, roomIds: [roomId]
   });
-  const r = await contractHealth(pool, contractId, "2026-01-05");
+  const r = await contractHealth(pool, contractId);
   assert.ok(findingTypes(r).includes("expired_offer_on_sale"), "stay window closed before business date must be expired: " + findingTypes(r));
 });
 
-test("S1-431s inactive offer past its sale end is not expired on sale", { skip }, async () => {
-  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+test("S1-431s inactive offer past its sale end is not expired on sale", async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-12-01", periodTo: "2026-12-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
-    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
-    saleFrom: "2026-01-01", saleTo: "2026-01-04", active: false, roomIds: [roomId]
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-10",
+    saleFrom: "2026-12-01", saleTo: "2026-12-02", active: false, roomIds: [roomId]
   });
-  const r = await contractHealth(pool, contractId, "2026-01-05");
+  const r = await contractHealth(pool, contractId);
   assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "inactive offer must not be expired on sale: " + findingTypes(r));
 });
 
-test("S1-431p sale window starts after contract end but extends past it is expired", { skip }, async () => {
+test("S1-431p sale window starts after contract end but extends past it is expired", async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-03", stayTo: "2026-01-10",

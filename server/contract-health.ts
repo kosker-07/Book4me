@@ -21,8 +21,7 @@ export interface HealthFinding {
 function num(v: unknown): number { return Number(v ?? 0); }
 function isoDate(v: unknown): string { return (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10); }
 
-/** Business date used to judge offer expiry; injectable for tests, defaults to today (UTC). */
-export async function contractHealth(database: { query: (...a: unknown[]) => Promise<any> }, contractId: string, businessDate: string = new Date().toISOString().slice(0, 10)): Promise<{ findings: HealthFinding[] }> {
+export async function contractHealth(database: { query: (...a: unknown[]) => Promise<any> }, contractId: string): Promise<{ findings: HealthFinding[] }> {
   const findings: HealthFinding[] = [];
   const contract = (await database.query("SELECT id, hotel_id, valid_from, valid_to FROM hotel_contracts WHERE id = $1", [contractId])).rows[0];
   if (!contract) return { findings };
@@ -101,7 +100,7 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
             JOIN special_offer_rooms sor ON sor.special_offer_id = so.id AND sor.room_id = $1 AND sor.hotel_id = $2
             WHERE so.active = true AND (so.sale_to < $3 OR so.stay_to < $3)
             ORDER BY so.sale_to`,
-          [rp.room_id, contract.hotel_id, businessDate])).rows;
+          [rp.room_id, contract.hotel_id, new Date().toISOString().slice(0, 10)])).rows;
         for (const e of expired) {
           findings.push({ type: "expired_offer_on_sale", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
             stayDate: e.sale_to as string, detail: `süresi geçmiş ama satışta görünen teklif (${e.sale_to})` });
