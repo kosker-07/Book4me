@@ -148,11 +148,8 @@ test("S1-021t special offer fixed amount and combinable: accepted, exactly one o
   await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
 
   const create = (body: Record<string, unknown>) => call("POST", `/api/admin/hotels/${hotel}/special-offers`, body, dmcToken);
+  const patch = (id: string, body: Record<string, unknown>) => call("PATCH", `/api/admin/special-offers/${id}`, body, dmcToken);
   const base = { type: "early_booking", minNights: 1, stayFrom: D1, stayTo: D2, saleFrom: today(), saleTo: D2, active: true, roomIds: [] };
-
-  // pct still works
-  const pct = await create({ ...base, pct: 10 });
-  assert.equal(pct.status, 201, JSON.stringify(pct.body));
 
   // fixed amount accepted, returned, defaulted combinable=false
   const amount = await create({ ...base, amount: 25 });
@@ -160,11 +157,15 @@ test("S1-021t special offer fixed amount and combinable: accepted, exactly one o
   assert.equal(amount.body.amount, 25);
   assert.equal(amount.body.combinable, false);
 
+  // pct still works
+  const pct = await create({ ...base, pct: 10 });
+  assert.equal(pct.status, 201, JSON.stringify(pct.body));
+
   // combinable accepted and returned
-  const both = await create({ ...base, amount: 5, combinable: true });
-  assert.equal(both.status, 201, JSON.stringify(both.body));
-  assert.equal(both.body.amount, 5);
-  assert.equal(both.body.combinable, true);
+  const comb = await create({ ...base, amount: 5, combinable: true });
+  assert.equal(comb.status, 201, JSON.stringify(comb.body));
+  assert.equal(comb.body.amount, 5);
+  assert.equal(comb.body.combinable, true);
 
   // pct and amount together, or neither → 400
   for (const bad of [{ pct: 10, amount: 25 }, {}, { amount: 0 }, { amount: -5 }, { pct: 10, amount: 0 }]) {
@@ -173,12 +174,23 @@ test("S1-021t special offer fixed amount and combinable: accepted, exactly one o
     assert.equal(r.body.error, "INVALID_SPECIAL_OFFER", JSON.stringify(bad));
   }
 
-  // search applies the fixed amount: net 100 − 25 = 75 per night, 0 % markup
+  // search applies the fixed amount: isolate amount=25 (disable the pct and combinable offers so they
+  // cannot compete under highest-pct-wins); net 100 − 25 = 75 per night, 0 % markup
+  await patch(pct.body.id, { active: false });
+  await patch(comb.body.id, { active: false });
   const search = await call("POST", "/api/agency/searches", stayBody(D1, D2), subToken);
   assert.equal(search.status, 200, JSON.stringify(search.body));
   const results = search.body.results as any[];
   assert.equal(results.length, 1);
   assert.equal(Number(results[0].total), 75 * 4, "fixed amount lowers the net before markup");
+
+  // pct still wins over a fixed amount when both are eligible (highest pct wins, offers never add up)
+  await patch(pct.body.id, { active: true });
+  const searchPct = await call("POST", "/api/agency/searches", stayBody(D1, D2), subToken);
+  assert.equal(searchPct.status, 200, JSON.stringify(searchPct.body));
+  const resultsPct = searchPct.body.results as any[];
+  assert.equal(resultsPct.length, 1);
+  assert.equal(Number(resultsPct[0].total), 90 * 4, "highest pct wins over a fixed amount");
 });
 
 // ================================================================ S1-021u — foreign hotel stays 404, audit as today
