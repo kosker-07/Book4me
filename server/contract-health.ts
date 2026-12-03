@@ -96,13 +96,14 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
 
       if (rp.active) {
         const expired = (await database.query(
-          `SELECT stay_date, price, allotment FROM inventory_daily
-            WHERE rate_plan_id = $1 AND stay_date > $2 AND (price > 0 OR allotment > 0)
-            ORDER BY stay_date`,
-          [rp.rate_plan_id, vt])).rows;
+          `SELECT so.sale_to::text AS sale_to FROM special_offers so
+            JOIN special_offer_rooms sor ON sor.special_offer_id = so.id AND sor.room_id = $1 AND sor.hotel_id = $2
+            WHERE so.active = true AND so.sale_to > $3
+            ORDER BY so.sale_to`,
+          [rp.room_id, contract.hotel_id, vt])).rows;
         for (const e of expired) {
           findings.push({ type: "expired_offer_on_sale", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: e.stay_date as string, detail: `süresi geçmiş ama satışta görünen teklif (${e.stay_date})` });
+            stayDate: e.sale_to as string, detail: `süresi geçmiş ama satışta görünen teklif (${e.sale_to})` });
         }
       }
     }
