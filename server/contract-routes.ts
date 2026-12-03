@@ -177,10 +177,12 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(
 }));
 
 // Read-only contract health: per-contract findings.
+// Server-owned date default (new Date), never a caller override.
 contractRouter.get("/api/admin/contracts/:id/health", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
-  res.json(await contractHealth(pool, id));
+  const businessDate = new Date().toISOString().slice(0, 10);
+  res.json(await contractHealth(pool, id, businessDate));
 }));
 
 // Contract health aggregated across all contracts of a hotel.
@@ -189,8 +191,9 @@ contractRouter.get("/api/admin/hotels/:id/contract-health", ...productReaders, h
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const contracts = (await pool.query("SELECT id FROM hotel_contracts WHERE hotel_id = $1 ORDER BY id", [hotelId])).rows;
   const findings: unknown[] = [];
+  const businessDate = new Date().toISOString().slice(0, 10);
   for (const c of contracts) {
-    const r = await contractHealth(pool, c.id);
+    const r = await contractHealth(pool, c.id, businessDate);
     findings.push(...r.findings);
   }
   res.json({ findings });
