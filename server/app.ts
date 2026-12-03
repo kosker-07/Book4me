@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
-import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
+import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor, type SpecialOfferEcho } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
@@ -636,7 +636,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const signStart = performance.now();
       const quoteId = signQuote({
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
-          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id } : {}),
+          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: quoteOfferId(w.specialOffer)! } : {}),
           totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
@@ -938,6 +938,11 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   }, 0);
 }
 
+/** Offer id(s) signed into the quote: one id, or the sorted, comma-joined ids of stacked combinable offers,
+ *  so the booking/draft-submit re-check (same sorted join) can never mismatch a stacked price. */
+const quoteOfferId = (offer: SpecialOfferEcho | SpecialOfferEcho[] | null | undefined): string | null =>
+  offer ? (Array.isArray(offer) ? offer.map(o => o.id).sort().join(",") : offer.id) : null;
+
 async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, ratePlanId: string, nationalities: string[],
                              eligibility: ContractEligibility, totalMinor: number, fx: FrozenFx, paymentAmountMinor: number,
                              offer?: SpecialOffer[] | null) {
@@ -951,7 +956,7 @@ async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, 
      JSON.stringify(eligibility.matches), sale.currency, sale.minorUnits, formatMinor(totalMinor, sale.minorUnits),
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
-     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.[0]?.id ?? null, offer?.[0]?.pct != null ? String(offer[0].pct) : null]);
+     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer ? offer.map(o => o.id).sort().join(",") : null, offer?.[0]?.pct != null ? String(offer[0].pct) : null]);
 }
 
 /** The credit line a new booking would cross, and who decides it. A sub-agency's own limit belongs to its DMC;
