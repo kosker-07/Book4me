@@ -669,7 +669,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
       };
     };
-    const results = filteredWinners.slice(start, start + limit).map(w => serializeWinner(w, true));
+    const results = filteredWinners.slice(start, start + limit).map(w => {
+      return serializeWinner(w, true);
+    });
     timings.signQuote = signingMs;
     timings.json = performance.now() - serializationStart - signingMs;
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
@@ -690,7 +692,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const row = byRatePlan.get(w.ratePlanId)!;
       const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
         cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
-      const groupKey = row.hotel_id;
+      const groupKey = row.hotel_group_key || row.hotel_id;
       return {
         groupKey,
         hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,

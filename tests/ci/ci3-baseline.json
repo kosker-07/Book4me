@@ -2290,5 +2290,39 @@
     "  return \"tenant-commercial\";"
    ]
   ]
+ },
+ {
+  "id": "M407",
+  "what": "S1-356 hotel cards group by hotel id instead of hotels.group_key (same hotel from two DMCs splits)",
+  "expect": [
+   "S1-356 one card per hotel group: same hotel from two owners once, price order, hotel total is lowest option, hotel paging, option totals"
+  ],
+  "tests": [
+   "tests/server/search-hotel-group.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      const groupKey = row.hotel_group_key || row.hotel_id;",
+    "      const groupKey = row.hotel_id;"
+   ]
+  ]
+ },
+ {
+  "id": "M408",
+  "what": "S1-357 facets count room options instead of hotels",
+  "expect": [
+   "S1-357 options are cheapest first, facet counts are hotels, foreign tenant options stay out"
+  ],
+  "tests": [
+   "tests/server/search-hotel-group.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-filters.ts",
+    "    resultCount: hotelKeys.size,",
+    "    resultCount: entries.length,"
+   ]
+  ]
  }
 ]
