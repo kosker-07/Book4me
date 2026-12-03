@@ -98,8 +98,8 @@ beforeEach(async () => {
   dmcA = randomUUID(); dmcB = randomUUID(); subA = randomUUID();
   for (const [id, name, type, parent] of [[dmcA, "DMC A", "master", null], [dmcB, "DMC B", "master", null], [subA, "Sub A", "sub", dmcA]])
     await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,$3,$4)", [id, name, type, parent]);
-  const mk = (role: string, agency: string | null) => { const u = randomUUID(); pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,$4,$5)", [u, `${role}-${agency ?? "x"}@local.test`, hashPassword("test-password-123"), role, agency]); return u; };
-  const ua = mk("master_agency", dmcA), ub = mk("master_agency", dmcB), us = mk("sub_agency", subA);
+  const mk = async (role: string, agency: string | null) => { const u = randomUUID(); await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,$4,$5)", [u, `${role}-${agency ?? "x"}@local.test`, hashPassword("test-password-123"), role, agency]); return u; };
+  const ua = await mk("master_agency", dmcA), ub = await mk("master_agency", dmcB), us = await mk("sub_agency", subA);
   tA = issueSession({ sub: ua, role: "master_agency", agencyId: dmcA, ver: 0 }, process.env.SESSION_SECRET!);
   tB = issueSession({ sub: ub, role: "master_agency", agencyId: dmcB, ver: 0 }, process.env.SESSION_SECRET!);
   tSub = issueSession({ sub: us, role: "sub_agency", agencyId: subA, ver: 0 }, process.env.SESSION_SECRET!);
