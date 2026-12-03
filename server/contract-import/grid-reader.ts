@@ -687,12 +687,7 @@ function readSheet(s: Sheet): ContractHotel | null {
       }
     }
   }
-  // Closed days / placeholder notes in the sheet text.
-  for (const r of ids) {
-    for (const [c, v] of s.rows.get(r) ?? []) {
-      if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) addQuestion(a1(c, r), "CLOSED_DAYS", v.slice(0, 200));
-    }
-  }
+
 
   const identity = hotelIdentity(s, base, found.headerRow);
 
