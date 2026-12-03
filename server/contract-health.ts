@@ -19,6 +19,7 @@ export interface HealthFinding {
 }
 
 function num(v: unknown): number { return Number(v ?? 0); }
+function isoDate(v: unknown): string { return (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10); }
 
 export async function contractHealth(database: { query: (...a: unknown[]) => Promise<any> }, contractId: string): Promise<{ findings: HealthFinding[] }> {
   const findings: HealthFinding[] = [];
@@ -64,21 +65,32 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
           detail: `dönem içinde ${dayCount - nights.length} gece için envanter kaydı eksik` });
       }
 
-      for (const n of nights) {
-        const price = n.price === null ? null : num(n.price), allotment = num(n.allotment);
+      const byDate = new Map<string, { price: unknown; allotment: unknown }>();
+      for (const n of nights) byDate.set(isoDate(n.stay_date), { price: n.price, allotment: n.allotment });
+
+      const periodStart = new Date(vf as string).getTime(), periodEnd = new Date(vt as string).getTime();
+      for (let ts = periodStart; ts <= periodEnd; ts += 86400000) {
+        const dateStr = new Date(ts).toISOString().slice(0, 10);
+        const night = byDate.get(dateStr);
+        if (!night) {
+          findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: dateStr, detail: `fiyat eksik (${dateStr})` });
+          continue;
+        }
+        const price = night.price === null ? null : num(night.price), allotment = num(night.allotment);
         if (price === null) {
           findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: n.stay_date as string, detail: `fiyat eksik (${n.stay_date})` });
+            stayDate: dateStr, detail: `fiyat eksik (${dateStr})` });
         } else if (price === 0) {
           findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: n.stay_date as string, detail: `fiyat 0,00 (${n.stay_date})` });
+            stayDate: dateStr, detail: `fiyat 0,00 (${dateStr})` });
         } else if (allotment === 0) {
           findings.push({ type: "price_without_allotment", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: n.stay_date as string, detail: `fiyat var ama kontenjan 0 (${n.stay_date})` });
+            stayDate: dateStr, detail: `fiyat var ama kontenjan 0 (${dateStr})` });
         }
         if (allotment > 0 && price === 0) {
           findings.push({ type: "allotment_without_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: n.stay_date as string, detail: `kontenjan var ama fiyat 0,00 (${n.stay_date})` });
+            stayDate: dateStr, detail: `kontenjan var ama fiyat 0,00 (${dateStr})` });
         }
       }
 
