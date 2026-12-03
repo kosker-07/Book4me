@@ -422,7 +422,7 @@ test("16 competitor offers and other agencies' data do not leak into a participa
 
 // ---------------------------------------------------------------- M1–M2. multi-room lifecycle
 
-test("M1 multi-room booking: reserves each room atomically, per-room breakdown, oversell blocked", { skip }, async () => {
+test("M1 multi-room booking: reserves each room atomically, per-room breakdown, oversell blocked", async () => {
   const q = await winnerQuote(tok.a!, H1, "AI");
   // two rooms, two nights; each room holds 2 adults/1 child → OTHER_GUESTS covers one extra adult + one child
   const stay = { ...STAY, rooms: 2, adults: 4, children: 2, childAges: [5, 5], roomOccupancies: [{ adults: 2, children: 1, childAges: [5] }, { adults: 2, children: 1, childAges: [5] }] };
