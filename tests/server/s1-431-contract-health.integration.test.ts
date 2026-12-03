@@ -291,26 +291,59 @@ test("S1-431m expired offer on first day after contract end (boundary)", { skip 
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "offer on day after contract end must be expired: " + findingTypes(res.body));
 });
 
-test("S1-431n no expired offer on contract end date (boundary)", { skip }, async () => {
+test("S1-431n sale end on the business date is not expired (last day)", { skip }, async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
     saleFrom: "2026-01-01", saleTo: "2026-01-05", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer on contract end date must not be expired: " + findingTypes(res.body));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer on its last sale day must not be expired: " + findingTypes(res.body));
 });
 
-test("S1-431o sale window closed before contract end is not expired", { skip }, async () => {
+test("S1-431o sale window closed the day before the business date is expired", { skip }, async () => {
   const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
   await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
-    saleFrom: "2026-01-01", saleTo: "2026-01-03", active: true, roomIds: [roomId]
+    saleFrom: "2026-01-01", saleTo: "2026-01-04", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "sale window closed before contract end must not be expired: " + findingTypes(res.body));
+  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "sale closed before business date must be expired: " + findingTypes(res.body));
+});
+
+test("S1-431q not-yet-expired offer extending past contract end is not expired", { skip }, async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+  await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
+    saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
+  });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer whose sale still runs past contract end must not be expired: " + findingTypes(res.body));
+});
+
+test("S1-431r stay window closed before the business date is expired even if sale runs", { skip }, async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+  await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-04",
+    saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
+  });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "stay window closed before business date must be expired: " + findingTypes(res.body));
+});
+
+test("S1-431s inactive offer past its sale end is not expired on sale", { skip }, async () => {
+  const { contractId, hotelId, roomId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+  await call("POST", "/api/admin/hotels/" + hotelId + "/special-offers", tA, {
+    type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
+    saleFrom: "2026-01-01", saleTo: "2026-01-04", active: false, roomIds: [roomId]
+  });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "inactive offer must not be expired on sale: " + findingTypes(res.body));
 });
 
 test("S1-431p sale window starts after contract end but extends past it is expired", { skip }, async () => {
