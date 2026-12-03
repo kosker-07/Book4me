@@ -690,7 +690,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const row = byRatePlan.get(w.ratePlanId)!;
       const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
         cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
-      const groupKey = row.hotel_group_key || row.hotel_id;
+      const groupKey = row.hotel_id;
       return {
         groupKey,
         hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,
