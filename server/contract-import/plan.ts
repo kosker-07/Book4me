@@ -66,6 +66,8 @@ export function planHotel(h: GridHotel): HotelPlan {
   for (const room of h.rooms) {
     const byDate = new Map<string, { price: number; allotment: number; occupancy: Record<string, number>; minStay: number | null; release: number | null }>();
     const occupancyPrices: Record<string, number>[] = [];
+    // S1-379e: a room with a MISSING_DOUBLE_PRICE question must be kept even if it has no valid periods
+    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && q.room === room.name);
     for (const p of room.periods) {
       const price = roomPrice(p);
       // S1-379e: Keep periods even if price is null; the MISSING_DOUBLE_PRICE answer will supply it
@@ -79,13 +81,14 @@ export function planHotel(h: GridHotel): HotelPlan {
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
         const days = nights(r.from, r.to);
         if (!days) { plan.errors.push({ room: room.name, from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
-        let overlap = false;
-        for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price: price ?? 0, allotment, occupancy: p.prices, minStay, release }); }
-        if (overlap) plan.warnings.push({ room: room.name, from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
+        // Only add dates if price is valid or room has MISSING_DOUBLE_PRICE question
+        if (price !== null || hasMissingDouble) {
+          let overlap = false;
+          for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price: price ?? 0, allotment, occupancy: p.prices, minStay, release }); }
+          if (overlap) plan.warnings.push({ room: room.name, from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
+        }
       }
     }
-    // S1-379e: a room with a MISSING_DOUBLE_PRICE question must be kept even if it has no valid periods
-    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && q.room === room.name);
     if (!byDate.size && !hasMissingDouble) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
