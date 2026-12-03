@@ -159,6 +159,44 @@ test("S1-431j default-capacity room reports default_capacity but no capacity_con
   assert.ok(!types.includes("capacity_conflict"), "capacity_conflict must not fire from defaults alone: " + types.join(","));
 });
 
+test("S1-431l absent night inside the period is zero_or_missing_price", { skip }, async () => {
+  const { contractId } = await buildWorld({
+    maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
+    periodFrom: "2026-01-01", periodTo: "2026-01-03",
+    nights: [{ date: "2026-01-01", price: 100, allotment: 5 }]
+  });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  const types = findingTypes(res.body);
+  assert.ok(types.includes("zero_or_missing_price"), "absent night must be reported as missing price: " + types.join(","));
+  assert.ok(types.includes("period_gap"), "absent night is a period gap too: " + types.join(","));
+});
+
+test("S1-431m expired boundary: contract's last day is not expired, the day after is", { skip }, async () => {
+  const { contractId, planId } = await buildWorld({
+    maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
+    periodFrom: "2026-01-01", periodTo: "2026-01-01"
+  });
+  let res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "last contract day still on sale: " + findingTypes(res.body));
+  await pool.query(`INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment) VALUES($1,'2026-01-02',100,3)`, [planId]);
+  res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "day after expiry must be expired on sale: " + findingTypes(res.body));
+});
+
+test("S1-431n zeroed post-expiry row for active plan is not expired on sale", { skip }, async () => {
+  const { contractId, planId } = await buildWorld({
+    maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
+    periodFrom: "2026-01-01", periodTo: "2026-01-01"
+  });
+  await pool.query(`INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment) VALUES($1,'2026-01-02',0,0)`, [planId]);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "zeroed row after expiry is not an offer on sale: " + findingTypes(res.body));
+});
+
 test("S1-431b healthy contract yields no findings", { skip }, async () => {
   const { contractId } = await buildWorld({
     maxAdults: 3, maxChildren: 0, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
