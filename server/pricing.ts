@@ -63,6 +63,10 @@ export interface Candidate {
   minorUnits?: number;
   markup: Markup;
   platformFeePercent?: string | number;
+  /** Rate plan source: "distribution_rule" goes through priceMarketplaceChain (platform margin + buyer markup). */
+  source?: string;
+  platformMarginPercent?: string;
+  buyerMarkupPercent?: string;
   nights: CandidateNight[];
   /** S1 SPO: the offer already applied to `nights`' nets; echoed to the buyer and signed into the quote. */
   specialOffer?: { id: string; type: string; pct: number };
@@ -114,7 +118,13 @@ export function priceCandidate(
   };
   const byRoom = c.nights.some(n => n.roomNetPrices);
   const nightSellMinor = c.nights.map(n => n.roomNetPrices ? n.roomNetPrices.reduce((s: number, v) => s + sellOf(v), 0) : sellOf(n.netPrice));
-  const supplementMinor = (c.nightSupplementMinor ?? []).map(s => s === 0 ? 0 : nightlySellMinor(s, c.markup, digits) + platformFeeMinor(s, c.platformFeePercent ?? 0, digits));
+  const supplementMinor = (c.nightSupplementMinor ?? []).map(s => {
+    if (s === 0) return 0;
+    if (c.source === "distribution_rule") {
+      return priceMarketplaceChain(s, c.platformMarginPercent ?? "0", c.buyerMarkupPercent ?? "0", digits).saleMinor;
+    }
+    return nightlySellMinor(s, c.markup, digits) + platformFeeMinor(s, c.platformFeePercent ?? 0, digits);
+  });
   const totalMinor = nightSellMinor.reduce((s: number, v: number) => s + v, 0) * (byRoom ? 1 : rooms) + supplementMinor.reduce((s: number, v: number) => s + v, 0);
   const rate = c.currency === "EUR" ? 1 : eurPerUnit.get(c.currency);
   const eurCents = rate === undefined || !(rate > 0) ? null : Math.round((totalMinor * rate * 100) / 10 ** digits);

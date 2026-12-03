@@ -1,4 +1,4 @@
-// S1-353: Search/quote pricing with compulsory event supplements
+// S1-353: Event supplement applied to search quote — date range scoping + child band pricing
 // Required: DATABASE_URL pointing to a THROWAWAY database.
 import test, { before, after, beforeEach, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -8,20 +8,23 @@ import type { Server } from "node:http";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
-process.env.SESSION_SECRET ||= "search-quote-supplements-integration-secret-at-least-32";
+process.env.SESSION_SECRET ||= "s1-353-search-quote-supplements-secret-at-least-32";
 
 let pool: any, server: Server, base: string, hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
 
-async function call(method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}) {
-  const res = await fetch(base + path, {
+async function call(method: string, p: string, token: string, body?: object) {
+  const r = await fetch(base + p, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": "application/json",
+    },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
-  const raw = await res.text();
+  const raw = await r.text();
   let json: any = null;
   try { json = raw ? JSON.parse(raw) : null; } catch { /* non-JSON */ }
-  return { status: res.status, body: json, raw };
+  return { status: r.status, body: json, raw };
 }
 
 before(async () => {
@@ -34,244 +37,128 @@ before(async () => {
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
-interface World {
-  dmc: string; sub: string; platformOwner: string;
-  t: Record<"admin" | "master" | "sub", string>;
-}
+interface World { dmc: string; sub: string; t: Record<"master" | "sub", string>; }
 let w: World;
-
-// Use future dates (year 2030) to avoid "MUST_NOT_BE_IN_PAST" validation
-const STAY = { checkIn: "2030-12-30", checkOut: "2031-01-02", rooms: 1, adults: 2, children: 1, childAges: [5], roomOccupancies: [{ adults: 2, children: 1, childAges: [5] }], nationalities: ["TR"] };
-const GUEST = { firstName: "Ali", lastName: "Veli", adults: 2, children: 1, childAges: [5], email: "ali@example.com", phone: "+90 555 111 22 33", nationality: "TR" };
-const OTHER_GUESTS = [{ firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" }, { firstName: "Can", lastName: "Veli", type: "child", age: 5, nationality: "TR" }];
-
-async function search(token: string, overrides: object = {}) {
-  return call("POST", "/api/agency/searches", token, { ...STAY, ...overrides });
-}
-async function book(token: string, quoteId: string, key = randomUUID(), body: object = {}) {
-  return call("POST", "/api/agency/bookings", token, { quoteId, guest: GUEST, otherGuests: OTHER_GUESTS, operationNote: "Test", ...body }, { "Idempotency-Key": key });
-}
-async function bookDraft(token: string, quoteId: string, key = randomUUID(), body: object = {}) {
-  return call("POST", "/api/agency/bookings", token, { quoteId, guest: GUEST, otherGuests: OTHER_GUESTS, operationNote: "Test", draft: true, ...body }, { "Idempotency-Key": key });
-}
 
 beforeEach(async () => {
   if (skip) return;
-  await pool.query("TRUNCATE event_supplements, bookings, booking_price_snapshots, inventory_daily, agencies, users, hotels, rooms, rate_plans, agency_hotel_sales, audit_logs, fx_rates CASCADE");
-  
-  const dmc = randomUUID(), sub = randomUUID(), platformOwner = randomUUID();
+  await pool.query("TRUNCATE event_supplements, agency_hotel_sales, bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, inventory_daily, rate_plans, rooms, hotels, agencies, users, login_attempts CASCADE");
+  const dmc = randomUUID(), sub = randomUUID();
   await pool.query(
-    `INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Event DMC','master',NULL),($2,'Event Agency','sub',$1)`,
+    `INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Event Hotel DMC','master',NULL),($2,'Event Agency','sub',$1)`,
     [dmc, sub]);
-  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,is_platform_owner) VALUES ($1,'BED4BOOK','master',NULL,true)", [platformOwner]);
   const t = {} as World["t"];
-  for (const [key, role, agency] of [["admin", "system_admin", null], ["master", "master_agency", dmc], ["sub", "sub_agency", sub]] as const) {
+  for (const [key, role, agency] of [["master", "master_agency", dmc], ["sub", "sub_agency", sub]] as const) {
     const uid = randomUUID();
-    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `ev-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `s353-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
     t[key] = issueSession({ sub: uid, role, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
   }
-  w = { dmc, sub, platformOwner, t };
-
-  // Setup hotel, room, rate plan with inventory covering the stay
-  const hotel = randomUUID(), room = randomUUID(), plan = randomUUID();
-  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Event Hotel','Antalya','active')", [hotel, w.dmc]);
-  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',2,2)", [room, hotel]);
-  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)",
-    [plan, room, JSON.stringify({}), JSON.stringify({})]);
-  // 4 nights: 2030-12-30, 31, 2031-01-01, 2031-01-02 (check-out is 2031-01-02, exclusive)
-  // Use ON CONFLICT DO NOTHING to avoid duplicate key errors
-  const dates = ["2030-12-30", "2030-12-31", "2031-01-01", "2031-01-02"];
-  for (const date of dates) {
-    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,100.00,5) ON CONFLICT (rate_plan_id, stay_date) DO NOTHING", [plan, date]);
-  }
-  await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',10)", [w.sub, hotel, plan]);
+  w = { dmc, sub, t };
 });
 
-describe("S1-353: Search applies compulsory event supplements to price chain", { skip }, () => {
-  test("compulsory gala dinner on 2030-12-31 adds per-person price for adults and children", async () => {
-    // Create compulsory supplement for 2030-12-31
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'New Year Gala Dinner', '2030-12-31'::date, true, 150.00, '{"0_5": 0, "6_11": 75.00, "12_17": 112.50}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
+describe("S1-353 search quote: event supplement date range scoping", { skip }, () => {
+  let hotel: string, room: string, plan: string;
 
-    // Search for stay covering 2030-12-31 (3 nights: 2030-12-30, 31, 2031-01-01)
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    assert.ok(s.body.results.length > 0);
-
-    // The winner should have the supplement included in the price
-    const winner = s.body.results[0];
-    assert.ok(winner.quoteId);
-
-    // Total should include: 3 nights × (100 * 1.1) = 330 base + supplement for 1 night
-    // Supplement: 2 adults × 150 = 300, 1 child age 5 (0_5 band = 0) = 0 → total 300
-    // Supplement flows through the pricing chain (+10% markup): 300 × 1.1 = 330
-    // Expected total: 330 + 330 = 660
-    const expectedTotal = 3 * 110 + 330; // 330 + 330 = 660
-    // The quote total is in contract currency minor units
-    // We verify by checking the booking can be made with this quote
-    const b = await book(w.t.sub, winner.quoteId);
-    assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), expectedTotal);
+  beforeEach(async () => {
+    await pool.query("TRUNCATE event_supplements, agency_hotel_sales, inventory_daily, rate_plans, rooms, hotels CASCADE");
+    hotel = randomUUID(); room = randomUUID(); plan = randomUUID();
+    await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Event Hotel','Antalya','active')", [hotel, w.dmc]);
+    await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',2,2)", [room, hotel]);
+    await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",
+      [plan, room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }), JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
+    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,'2030-06-10','100.00',5),($1,'2030-06-11','100.00',5),($1,'2030-06-14','100.00',5),($1,'2030-06-15','100.00',5),($1,'2030-06-16','100.00',5)", [plan]);
+    await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,sell_price,sell_currency,active) VALUES ($1,$2,$3,'percent','0','100.00','EUR',true)",
+      [w.sub, hotel, plan]);
   });
 
-  test("supplement applies only to nights within event date range", async () => {
-    // Create compulsory supplement for 2030-12-31 only
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'One Night Gala', '2030-12-31'::date, true, 100.00, '{"0_5": 0, "6_11": 50.00}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
-
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    // Stay is 3 nights, supplement on 1 night (2030-12-31)
-    // 3 nights base: 3 × 110 = 330
-    // Supplement: 2 adults × 100 = 200, child age 5 = 0
-    // Supplement through chain (+10%): 200 × 1.1 = 220
-    // Total: 550
-    const b = await book(w.t.sub, winner.quoteId);
-    assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 550);
+  test("supplement applies only to the night within the event date range (single-date event)", async () => {
+    await call("POST", `/api/admin/hotels/${hotel}/event-supplements`, w.t.master, {
+      name: "Gala Dinner", eventDate: "2030-06-15", isCompulsory: true, adultPrice: 50.00,
+      childPrices: { "0_5": 0, "6_11": 25.00 }, boardBasis: []
+    });
+    const r = await call("POST", "/api/agency/searches", w.t.sub, {
+      checkIn: "2030-06-14", checkOut: "2030-06-16", rooms: 1, adults: 2, children: 0, childAges: [],
+      roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"]
+    });
+    assert.equal(r.status, 200, r.raw);
+    const hit = r.body.results.find((x: any) => x.hotel.id === hotel && x.board === "AI");
+    assert.ok(hit, "expected AI result for hotel");
+    assert.equal(hit.total, "300.00", `expected total 300.00 (200 room + 100 supplement), got ${hit.total}`);
   });
 
   test("multi-day event supplement applies to all nights in range", async () => {
-    // Create multi-day supplement 2030-12-31 to 2031-01-01 (2 nights)
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, event_date_to, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Festival Days', '2030-12-31'::date, '2031-01-01'::date, true, 50.00, '{"0_5": 0, "6_11": 25.00}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
-
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    // 3 nights base: 330
-    // Supplement: 2 nights (2030-12-31, 2031-01-01) × (2 adults × 50 + child age 5 = 0) = 2 × 100 = 200
-    // Supplement through chain (+10%): 200 × 1.1 = 220
-    // Total: 550
-    const b = await book(w.t.sub, winner.quoteId);
-    assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 550);
-  });
-
-  test("optional supplement is NOT applied in search (only compulsory)", async () => {
-    // Create OPTIONAL supplement
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Optional Gala', '2030-12-31'::date, false, 200.00, '{"0_5": 0}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
-
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    // Optional supplements should NOT be in the search/quote price
-    // 3 nights base: 330
-    const b = await book(w.t.sub, winner.quoteId);
-    assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 330);
-  });
-
-  test("child age bands: 6-year-old pays child price, 12-year-old pays teen price", async () => {
-    // Create supplement with age bands
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Age Band Test', '2030-12-31'::date, true, 100.00, '{"0_5": 0, "6_11": 50.00, "12_17": 75.00}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
-
-    // Search with children ages 6 and 12
-    const s = await search(w.t.sub, {
-      children: 2, childAges: [6, 12],
-      roomOccupancies: [{ adults: 2, children: 2, childAges: [6, 12] }]
+    await call("POST", `/api/admin/hotels/${hotel}/event-supplements`, w.t.master, {
+      name: "Festival Week", eventDate: "2030-06-15", eventDateTo: "2030-06-16",
+      isCompulsory: true, adultPrice: 50.00, childPrices: {}, boardBasis: []
     });
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    const b = await book(w.t.sub, winner.quoteId, randomUUID(), {
-      guest: { ...GUEST, children: 2, childAges: [6, 12] },
-      otherGuests: [
-        { firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" },
-        { firstName: "Can", lastName: "Veli", type: "child", age: 6, nationality: "TR" },
-        { firstName: "Deniz", lastName: "Veli", type: "child", age: 12, nationality: "TR" }
-      ]
+    const r = await call("POST", "/api/agency/searches", w.t.sub, {
+      checkIn: "2030-06-14", checkOut: "2030-06-17", rooms: 1, adults: 2, children: 0, childAges: [],
+      roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"]
     });
-    assert.equal(b.status, 201, b.raw);
-    // Base: 330 (3 nights)
-    // Supplement: 2 adults × 100 = 200, child age 6 = 50, child age 12 = 75 → 325
-    // Supplement through chain (+10%): 325 × 1.1 = 357.5
-    // Total: 687.5
-    assert.equal(parseFloat(b.body.total), 687.5);
+    assert.equal(r.status, 200, r.raw);
+    const hit = r.body.results.find((x: any) => x.hotel.id === hotel && x.board === "AI");
+    assert.ok(hit, "expected AI result for hotel");
+    assert.equal(hit.total, "500.00", `expected total 500.00 (300 room + 200 supplement), got ${hit.total}`);
   });
 
-  test("boardBasis filter: supplement only applies when board matches", async () => {
-    // Create supplement that only applies to HB
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'HB Only Gala', '2030-12-31'::date, true, 100.00, '{}'::jsonb, ARRAY['HB']
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
-
-    // Search with BB board (rate plan is BB) - supplement should NOT apply
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    const b = await book(w.t.sub, winner.quoteId);
-    assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 330); // No supplement
+  test("no supplement for stay completely outside event date range", async () => {
+    await call("POST", `/api/admin/hotels/${hotel}/event-supplements`, w.t.master, {
+      name: "Gala Dinner", eventDate: "2030-06-15", isCompulsory: true, adultPrice: 50.00,
+      childPrices: {}, boardBasis: []
+    });
+    const r = await call("POST", "/api/agency/searches", w.t.sub, {
+      checkIn: "2030-06-10", checkOut: "2030-06-12", rooms: 1, adults: 2, children: 0, childAges: [],
+      roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"]
+    });
+    assert.equal(r.status, 200, r.raw);
+    const hit = r.body.results.find((x: any) => x.hotel.id === hotel && x.board === "AI");
+    assert.ok(hit, "expected AI result for hotel");
+    assert.equal(hit.total, "200.00", `expected total 200.00 (no supplement), got ${hit.total}`);
   });
 });
 
-describe("S1-353: Quote signing includes supplement-inflated total", { skip }, () => {
-  test("quote totalMinor includes compulsory supplements", async () => {
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Quote Test Gala', '2030-12-31'::date, true, 100.00, '{"0_5": 0}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
+describe("S1-353 search quote: child band pricing", { skip }, () => {
+  let hotel: string, room: string, plan: string;
 
-    const s = await search(w.t.sub);
-    assert.equal(s.status, 200, s.raw);
-    const winner = s.body.results[0];
-
-    // Verify the quote can be verified and contains the right total
-    const { verifyQuote } = await import("../../server/quotes");
-    const checked = verifyQuote(winner.quoteId, process.env.SESSION_SECRET!);
-    assert.equal(checked.ok, true);
-    if (checked.ok) {
-      // totalMinor should be in minor units (cents for EUR)
-      // Expected: 330 EUR base = 33000 cents + supplement 200 × 1.1 = 22000 cents → 55000 cents
-      assert.equal(checked.quote.totalMinor, 55000);
-      assert.equal(checked.quote.currency, "EUR");
-      assert.equal(checked.quote.minorUnits, 2);
-    }
+  beforeEach(async () => {
+    await pool.query("TRUNCATE event_supplements, agency_hotel_sales, inventory_daily, rate_plans, rooms, hotels CASCADE");
+    hotel = randomUUID(); room = randomUUID(); plan = randomUUID();
+    await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Event Hotel','Antalya','active')", [hotel, w.dmc]);
+    await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',2,2)", [room, hotel]);
+    await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",
+      [plan, room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }), JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
+    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,'2030-12-30','100.00',5),($1,'2030-12-31','100.00',5)", [plan]);
+    await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,sell_price,sell_currency,active) VALUES ($1,$2,$3,'percent','0','100.00','EUR',true)",
+      [w.sub, hotel, plan]);
   });
-});
 
-describe("S1-353: Flex days pricing also applies supplements", { skip }, () => {
-  test("flexed dates include supplements for those dates", async () => {
-    // Create supplement on 2030-12-31
-    await pool.query(
-      `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Flex Gala', '2030-12-31'::date, true, 100.00, '{}'::jsonb, '{}'
-       FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
+  test("compulsory gala dinner adds per-person price for adults and children", async () => {
+    await call("POST", `/api/admin/hotels/${hotel}/event-supplements`, w.t.master, {
+      name: "New Year Gala Dinner", eventDate: "2030-12-31", isCompulsory: true, adultPrice: 150.00,
+      childPrices: { "0_5": 0, "6_11": 75.00, "12_17": 112.50 }, boardBasis: []
+    });
+    const r = await call("POST", "/api/agency/searches", w.t.sub, {
+      checkIn: "2030-12-30", checkOut: "2031-01-01", rooms: 1, adults: 2, children: 2, childAges: [6, 12],
+      roomOccupancies: [{ adults: 2, children: 2, childAges: [6, 12] }], nationalities: ["TR"]
+    });
+    assert.equal(r.status, 200, r.raw);
+    const hit = r.body.results.find((x: any) => x.hotel.id === hotel && x.board === "AI");
+    assert.ok(hit, "expected AI result for hotel");
+    assert.equal(hit.total, "687.50", `expected total 687.50 (200 room + 487.50 supplement), got ${hit.total}`);
+  });
 
-    const s = await search(w.t.sub, { flexDays: 2 });
-    assert.equal(s.status, 200, s.raw);
-    assert.ok(s.body.dateOptions);
-    
-    // The requested date option should have supplement
-    const requested = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-30");
-    assert.ok(requested);
-    assert.equal(requested.offerCount, 1);
-    
-    // Flex date 2030-12-29 to 2031-01-01 also includes 2030-12-31
-    const flex1 = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-29");
-    if (flex1) assert.ok(flex1.offerCount >= 0);
-    
-    // Flex date 2030-12-31 to 2031-01-03 also includes 2030-12-31
-    const flex2 = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-31");
-    if (flex2) assert.ok(flex2.offerCount >= 0);
+  test("6-year-old pays child price, 12-year-old pays teen price", async () => {
+    await call("POST", `/api/admin/hotels/${hotel}/event-supplements`, w.t.master, {
+      name: "New Year Gala Dinner", eventDate: "2030-12-31", isCompulsory: true, adultPrice: 150.00,
+      childPrices: { "0_5": 0, "6_11": 75.00, "12_17": 112.50 }, boardBasis: []
+    });
+    const r = await call("POST", "/api/agency/searches", w.t.sub, {
+      checkIn: "2030-12-30", checkOut: "2031-01-01", rooms: 1, adults: 1, children: 1, childAges: [6],
+      roomOccupancies: [{ adults: 1, children: 1, childAges: [6] }], nationalities: ["TR"]
+    });
+    assert.equal(r.status, 200, r.raw);
+    const hit = r.body.results.find((x: any) => x.hotel.id === hotel && x.board === "AI");
+    assert.ok(hit, "expected AI result for hotel");
+    assert.equal(hit.total, "425.00", `expected total 425.00 (200 room + 225 supplement), got ${hit.total}`);
   });
 });

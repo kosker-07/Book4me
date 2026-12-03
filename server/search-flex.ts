@@ -72,6 +72,9 @@ export const toCandidate = (row: CandidateRow): Candidate => ({
   currency: row.currency.trim(), minorUnits: row.minor_units,
   markup: { type: row.markup_type, value: row.markup_value },
   platformFeePercent: row.platform_fee_percent,
+  source: row.source,
+  platformMarginPercent: row.platform_margin_percent,
+  buyerMarkupPercent: row.buyer_markup_percent,
   nights: row.nights.map(n => ({ date: n.date, netPrice: n.price }))
 });
 
@@ -126,13 +129,12 @@ export async function offersFromRows(
       // ×rooms multiplier, NOT SPO-discounted — the offer only touches the room net).
       const suppForHotel = supplementsByHotel.get(r.hotel_id) ?? [];
       const occs = stay.roomOccupancies.map(o => ({ adults: o.adults, childAges: o.childAges ?? [] }));
-      const mult = 10 ** r.minor_units;
       const supplementPerNight = calculateNightlySupplements(
         r.nights.map(n => ({ date: n.date, netPrice: n.price })),
         suppForHotel,
         occs,
         r.board_name
-      ).map(s => Math.round(s * mult));
+      ).map(s => parseMinor(s, r.minor_units));
 
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {

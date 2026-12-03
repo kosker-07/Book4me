@@ -857,7 +857,7 @@ function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
 function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | null }, rooms: number, occupancies: RoomOcc[] | null | undefined, digits: number) {
   const per = roomNets(row.occupancy_prices, occupancies);
   if (per === null) throw httpError(409, "OCCUPANCY_NOT_PRICED");
-  return per === undefined ? null : per.map(v => Math.round(v * 10 ** digits));
+  return per === undefined ? null : per.map(v => parseMinor(v, digits));
 }
 
 /** Atomically decrements every night and writes the nightly price snapshot. Throws 409 on any failure. */
@@ -871,7 +871,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
   
   const nightsList = nightsBetween(checkIn, checkOut);
-  // Calculate supplements per night (added after markup, consistent with search/quote)
+  // Calculate supplements per night (flows through the same pricing chain as room price)
   const supplementPerNight = nightsList.map(night => {
     let suppTotalMinor = 0;
     for (const supp of supplements) {
@@ -907,12 +907,14 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
     // For classic pricing, sellMinor is per-room; for per-room pricing, it's sum of all rooms
-    const sellMinor = (perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date));
+    const sellMinor = (perRoom ? perRoom.reduce((s: number, v: number) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date));
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** digits);
-    const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
+    const suppNet = parseMinor(supplementPerNight[i] ?? 0, digits);
+    const suppSell = suppNet === 0 ? 0 : sale.source === "distribution_rule"
+      ? priceMarketplaceChain(suppNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits).saleMinor
+      : nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
   }
@@ -1160,8 +1162,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const { total: suppTotalMajor, details: suppDetailsMajor } = calculateEventSupplementTotal(
         supp, q.checkIn, q.checkOut,
         q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board);
-      const suppTotalMinor = Math.round(suppTotalMajor * 10 ** sale.minorUnits);
-      const suppDetails = suppDetailsMajor.map(d => ({ ...d, amount: Math.round(d.amount * 10 ** sale.minorUnits) }));
+      const suppTotalMinor = parseMinor(suppTotalMajor, sale.minorUnits);
+      const suppDetails = suppDetailsMajor.map(d => ({ ...d, amount: parseMinor(d.amount, sale.minorUnits) }));
       await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, suppTotalMinor, suppDetails, offer);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency')",
         [bookingId, status, req.auth!.sub]);
