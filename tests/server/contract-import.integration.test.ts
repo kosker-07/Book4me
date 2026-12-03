@@ -449,13 +449,11 @@ test("S1-379d confirm matches open questions by question id; two questions on on
 
 test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
-  console.log('Preview status:', pre.status, pre.body?.error);
   assert.equal(pre.status, 201);
   console.log('Preview hotels:', pre.body.hotels.map((h: any) => ({name: h.name, rooms: h.rooms.length})));
-  console.log('Preview questions:', pre.body.questions?.map((q: any) => ({code: q.code, room: q.room, message: q.message})));
   const questions = pre.body.questions ?? [];
   const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
-  assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question. Questions: " + JSON.stringify(questions));
+  assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question");
 
   const answers = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
   const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,

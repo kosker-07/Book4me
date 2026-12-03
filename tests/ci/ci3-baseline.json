@@ -336,6 +336,40 @@
     ]
   },
   {
+    "id": "M176",
+    "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
+    "expect": [
+      "S1-032b"
+    ],
+    "tests": [
+      "tests/server/credit-chain-s1-030-035.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
+        "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
+      ]
+    ]
+  },
+  {
+    "id": "M177",
+    "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
+    "expect": [
+      "S1-035b"
+    ],
+    "tests": [
+      "tests/server/credit-chain-s1-030-035.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "    }, agencyId, \"SERIALIZABLE\");",
+        "    }, agencyId);"
+      ]
+    ]
+  },
+  {
     "id": "M18",
     "what": "Voucher otel adını konumla değiştir",
     "expect": [
@@ -535,6 +569,23 @@
         "server/search-state.ts",
         "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
         "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
+      ]
+    ]
+  },
+  {
+    "id": "M226",
+    "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
+    "expect": [
+      "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
+    ],
+    "tests": [
+      "tests/server/search-state.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
+        "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
       ]
     ]
   },
@@ -1784,8 +1835,8 @@
     "edits": [
       [
         "server/app.ts",
-        "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
-        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
+        "    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
       ]
     ]
   },
@@ -1995,8 +2046,8 @@
     "edits": [
       [
         "server/app.ts",
-        "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-        "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+        "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],",
+        "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],"
       ]
     ]
   },
@@ -2209,7 +2260,7 @@
   },
   {
     "id": "M89",
-    "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+    "what": "The S4-016 visibility gate disappears: any sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
     "expect": [
       "S4-016-8"
     ],
@@ -2219,8 +2270,8 @@
     "edits": [
       [
         "server/app.ts",
-        "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
-        "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+        "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested\n      && (agencyId === null ? operator : await supplierVisibleTo(pool, \"hotelbeds\", agencyId));",
+        "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested;"
       ]
     ]
   },
