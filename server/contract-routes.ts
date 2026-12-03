@@ -180,7 +180,7 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(
 contractRouter.get("/api/admin/contracts/:id/health", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
-  res.json(await contractHealth(pool, id, typeof req.query.businessDate === "string" ? req.query.businessDate : undefined));
+  res.json(await contractHealth(pool, id));
 }));
 
 // Contract health aggregated across all contracts of a hotel.
@@ -189,9 +189,8 @@ contractRouter.get("/api/admin/hotels/:id/contract-health", ...productReaders, h
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const contracts = (await pool.query("SELECT id FROM hotel_contracts WHERE hotel_id = $1 ORDER BY id", [hotelId])).rows;
   const findings: unknown[] = [];
-  const businessDate = typeof req.query.businessDate === "string" ? req.query.businessDate : undefined;
   for (const c of contracts) {
-    const r = await contractHealth(pool, c.id, businessDate);
+    const r = await contractHealth(pool, c.id);
     findings.push(...r.findings);
   }
   res.json({ findings });

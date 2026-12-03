@@ -1,6 +1,7 @@
 // S1.41 §2 / S1-431 — read-only contract health check (two GET endpoints).
 // GET /api/admin/contracts/:id/health   and   GET /api/admin/hotels/:id/contract-health
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { contractHealth } from "../../server/contract-health";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -297,9 +298,8 @@ test("S1-431n sale end on the business date is not expired (last day)", { skip }
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
     saleFrom: "2026-01-01", saleTo: "2026-01-05", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
-  assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer on its last sale day must not be expired: " + findingTypes(res.body));
+  const r = await contractHealth(pool, contractId, "2026-01-05");
+  assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "offer on its last sale day must not be expired: " + findingTypes(r));
 });
 
 test("S1-431o sale window closed the day before the business date is expired", { skip }, async () => {
@@ -308,9 +308,8 @@ test("S1-431o sale window closed the day before the business date is expired", {
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
     saleFrom: "2026-01-01", saleTo: "2026-01-04", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
-  assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "sale closed before business date must be expired: " + findingTypes(res.body));
+  const r = await contractHealth(pool, contractId, "2026-01-05");
+  assert.ok(findingTypes(r).includes("expired_offer_on_sale"), "sale closed before business date must be expired: " + findingTypes(r));
 });
 
 test("S1-431q not-yet-expired offer extending past contract end is not expired", { skip }, async () => {
@@ -319,9 +318,8 @@ test("S1-431q not-yet-expired offer extending past contract end is not expired",
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
     saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
-  assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer whose sale still runs past contract end must not be expired: " + findingTypes(res.body));
+  const r = await contractHealth(pool, contractId, "2026-01-05");
+  assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "offer whose sale still runs past contract end must not be expired: " + findingTypes(r));
 });
 
 test("S1-431r stay window closed before the business date is expired even if sale runs", { skip }, async () => {
@@ -330,9 +328,8 @@ test("S1-431r stay window closed before the business date is expired even if sal
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-04",
     saleFrom: "2026-01-01", saleTo: "2026-01-10", active: true, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
-  assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "stay window closed before business date must be expired: " + findingTypes(res.body));
+  const r = await contractHealth(pool, contractId, "2026-01-05");
+  assert.ok(findingTypes(r).includes("expired_offer_on_sale"), "stay window closed before business date must be expired: " + findingTypes(r));
 });
 
 test("S1-431s inactive offer past its sale end is not expired on sale", { skip }, async () => {
@@ -341,9 +338,8 @@ test("S1-431s inactive offer past its sale end is not expired on sale", { skip }
     type: "discount", pct: 10, minNights: 1, stayFrom: "2026-01-01", stayTo: "2026-01-10",
     saleFrom: "2026-01-01", saleTo: "2026-01-04", active: false, roomIds: [roomId]
   });
-  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health?businessDate=2026-01-05", tA);
-  assert.equal(res.status, 200, JSON.stringify(res));
-  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "inactive offer must not be expired on sale: " + findingTypes(res.body));
+  const r = await contractHealth(pool, contractId, "2026-01-05");
+  assert.ok(!findingTypes(r).includes("expired_offer_on_sale"), "inactive offer must not be expired on sale: " + findingTypes(r));
 });
 
 test("S1-431p sale window starts after contract end but extends past it is expired", { skip }, async () => {
