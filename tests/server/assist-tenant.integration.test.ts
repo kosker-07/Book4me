@@ -261,6 +261,9 @@ test("ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
     await new Promise(r => setTimeout(r, 25));
   }
   assert.ok(decided, "all four quota claims decided within 5 s: one reserved row, three budget_exceeded");
+  const openBudget = (await db.query(
+    "SELECT COALESCE(SUM(budget),0)::int AS n FROM ai_quota_reservations WHERE state='reserved'")).rows[0].n;
+  assert.ok(openBudget <= 300, `open reservations ${openBudget} must never exceed the shared quota 300`);
   release();
   const results = await Promise.all(runs);
   assert.equal(results.filter(r => r.status !== "budget_exceeded").length, 1,
