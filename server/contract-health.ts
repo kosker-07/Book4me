@@ -82,6 +82,20 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
         }
       }
 
+      const seenDates = new Set(nights.map((n: { stay_date: unknown }) => String(n.stay_date)));
+      const start = new Date(vf as string);
+      const end = new Date(vt as string);
+      const diffDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+      for (let i = 0; i <= diffDays; i++) {
+        const d = new Date(start.getTime());
+        d.setDate(start.getDate() + i);
+        const dateStr = d.toISOString().slice(0, 10);
+        if (!seenDates.has(dateStr)) {
+          findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: dateStr, detail: `fiyat eksik (${dateStr})` });
+        }
+      }
+
       if (rp.active) {
         const expired = (await database.query(
           `SELECT stay_date, price, allotment FROM inventory_daily

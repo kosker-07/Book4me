@@ -216,3 +216,33 @@ test("S1-431f health check performs no writes (row counts unchanged)", { skip },
   const after = await counts();
   assert.deepEqual(after, before, "health check modified rows: " + JSON.stringify({ before, after }));
 });
+
+test("S1-431l missing price on absent in-period night", { skip }, async () => {
+  const { contractId } = await buildWorld({
+    maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5,
+    periodFrom: "2026-01-01", periodTo: "2026-01-03",
+    nights: [{ date: "2026-01-01", price: 100, allotment: 5 }, { date: "2026-01-03", price: 100, allotment: 5 }]
+  });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  const types = findingTypes(res.body);
+  assert.ok(types.includes("zero_or_missing_price"), "missing in-period night must be zero_or_missing_price: " + types.join(","));
+  const missing = (res.body as { findings?: unknown[] }).findings?.filter((f: any) => f.type === "zero_or_missing_price" && f.stayDate === "2026-01-02");
+  assert.ok(missing && missing.length === 1, "absent 2026-01-02 night must be flagged once: " + JSON.stringify(missing));
+});
+
+test("S1-431m expired offer on first day after contract end (boundary)", { skip }, async () => {
+  const { contractId, planId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+  await pool.query(`INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment) VALUES($1,'2026-01-02',100,3)`, [planId]);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "offer on day after contract end must be expired: " + findingTypes(res.body));
+});
+
+test("S1-431n no expired offer on contract end date (boundary)", { skip }, async () => {
+  const { contractId, planId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-05" });
+  await pool.query(`INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment) VALUES($1,'2026-01-05',100,3)`, [planId]);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "offer on contract end date must not be expired: " + findingTypes(res.body));
+});
