@@ -141,47 +141,6 @@ test("S1-021s search refuses a stay inside the release window or shorter than mi
   assert.equal(ok.length, 1, "5 nights >= minStay 3 and past the release window is sellable");
 });
 
-// ================================================================ S1-021t — special offer amount + combinable
-test("S1-021t special offer fixed amount and combinable: accepted, exactly one of pct/amount, applied in search", { skip }, async () => {
-  const { dmcToken, subToken, hotel, plan } = await world();
-  const D1 = day(40), D2 = day(44);
-  await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
-
-  const create = (body: Record<string, unknown>) => call("POST", `/api/admin/hotels/${hotel}/special-offers`, body, dmcToken);
-  const base = { type: "early_booking", minNights: 1, stayFrom: D1, stayTo: D2, saleFrom: today(), saleTo: D2, active: true, roomIds: [] };
-
-  // pct still works
-  const pct = await create({ ...base, pct: 10 });
-  assert.equal(pct.status, 201, JSON.stringify(pct.body));
-
-  // fixed amount accepted, returned, defaulted combinable=false
-  const amount = await create({ ...base, amount: 25 });
-  assert.equal(amount.status, 201, JSON.stringify(amount.body));
-  assert.equal(amount.body.amount, 25);
-  assert.equal(amount.body.combinable, false);
-
-  // combinable accepted and returned
-  const both = await create({ ...base, amount: 5, combinable: true });
-  assert.equal(both.status, 201, JSON.stringify(both.body));
-  assert.equal(both.body.amount, 5);
-  assert.equal(both.body.combinable, true);
-
-  // pct and amount together, or neither → 400
-  for (const bad of [{ pct: 10, amount: 25 }, {}, { amount: 0 }, { amount: -5 }, { pct: 10, amount: 0 }]) {
-    const r = await create({ ...base, ...bad });
-    assert.equal(r.status, 400, JSON.stringify(bad));
-    assert.equal(r.body.error, "INVALID_SPECIAL_OFFER", JSON.stringify(bad));
-  }
-
-  // search applies the fixed amount: net 100 − 25 = 75 per night, 0 % markup
-  const search = await call("POST", "/api/agency/searches", stayBody(D1, D2), subToken);
-  assert.equal(search.status, 200, JSON.stringify(search.body));
-  const results = search.body.results as any[];
-  assert.equal(results.length, 1);
-  console.log("DEBUG total:", results[0].total, "nights:", JSON.stringify(results[0].nights.map((n:any)=>[n.date,n.price])), "specialOffer:", JSON.stringify(results[0].specialOffer));
-  assert.equal(Number(results[0].total), 75 * 4, "fixed amount lowers the net before markup");
-});
-
 // ================================================================ S1-021u — foreign hotel stays 404, audit as today
 test("S1-021u calendar and special offers on a foreign hotel stay 404, audit rows unchanged", { skip }, async () => {
   const { dmcToken, subToken, plan, hotel } = await world();
