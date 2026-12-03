@@ -36,7 +36,9 @@ function inWindow(date: string, from: string | null, to: string | null): boolean
 }
 
 /** The eligible offer with the highest pct; ties go to the lowest id.
- *  Null when none applies. Offers never add up — exactly one offer is applied per stay. */
+ *  A pct offer always wins over an amount offer. Among amount offers, the
+ *  highest amount wins; ties go to the lowest id. Null when none applies.
+ *  Offers never add up — exactly one offer is applied per stay. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
                           today: string, nightPrices: number[]): SpecialOffer | null {
   const nights = stayNights(checkIn, checkOut);
@@ -50,8 +52,14 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   });
   const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct), b = Number(cur.pct);
-    return a > b || (a === b && o.id < cur.id) ? o : cur;
+    const curPct = Number(cur.pct), oPct = Number(o.pct);
+    const curHasPct = Number.isFinite(curPct) && curPct > 0;
+    const oHasPct = Number.isFinite(oPct) && oPct > 0;
+    if (oHasPct && !curHasPct) return o;
+    if (curHasPct && !oHasPct) return cur;
+    if (oHasPct && curHasPct) return oPct > curPct || (oPct === curPct && o.id < cur.id) ? o : cur;
+    const curAmt = Number(cur.amount ?? 0), oAmt = Number(o.amount ?? 0);
+    return oAmt > curAmt || (oAmt === curAmt && o.id < cur.id) ? o : cur;
   }, null);
   return best;
 }

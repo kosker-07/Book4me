@@ -1174,7 +1174,11 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
         [b.rate_plan_id, b.check_in, b.check_out])).rows;
       const priceByDate = new Map<string, string>();
       for (const r of allPrices) priceByDate.set(r.date, r.price);
-      const nightPrices = allDates.map(d => parseMinor(priceByDate.get(d)!, sale.minorUnits));
+      const nightPrices = allDates.map(d => {
+        const p = priceByDate.get(d);
+        if (p === undefined) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
+        return parseMinor(p, sale.minorUnits);
+      });
       const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out, nightPrices);
       sale.specialOffer = offer;
       if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
