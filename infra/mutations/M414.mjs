@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/contract-import-routes.ts",
-      "    if (missing.length) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
-      "    if (missing.length && false) throw httpError(409, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
+      "    if (missing.length) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
+      "    if (missing.length && false) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
     ]
   ]
 };
