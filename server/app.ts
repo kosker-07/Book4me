@@ -17,8 +17,9 @@ import { searchState } from "./search-state";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
+import { loadUploaderHotelContent, toImageUrls } from "./hotel-content";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
-import { adminRouter } from "./admin-routes";
+import { adminRouter, productReaders, productReadScopeAgencyId } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
@@ -260,6 +261,79 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
   } catch (error) { next(error); }
 });
 
+// S1.33 Hotel content read model V1 — uploader + supplier sources
+app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const hotelId = uuidParam(req, "HOTEL_NOT_FOUND");
+    // Verify the hotel is published to this agency
+    const access = await pool.query(
+      `SELECT 1 FROM effective_agency_sales($1) s
+       JOIN hotels h ON h.id = s.hotel_id
+       WHERE s.agency_id = $1 AND s.active = true AND h.id = $2 AND h.status = 'active'`,
+      [req.auth!.agencyId, hotelId]
+    );
+    if (!access.rowCount) return res.status(404).json({ error: "HOTEL_NOT_FOUND" });
+
+    // Load uploader content
+    const uploaderContent = await loadUploaderHotelContent(pool, hotelId);
+    
+    // In V1, we don't have supplier-to-hotel mapping, so supplier content is not linked.
+    // Future versions can add mapping and combine sources.
+    
+    res.json(uploaderContent ?? { hotelId, images: [], address: { address: null, latitude: null, longitude: null, source: null }, photoless: true });
+  } catch (error) { next(error); }
+});
+
+// S1.33 Photoless hotels list (for S1-115 export) — product-dept scope, paging, CSV download
+const PHOTOLESS_COND = `(h.images IS NULL
+  OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
+  OR jsonb_typeof(h.images) = 'object'
+  OR jsonb_typeof(h.images) IN ('string','number','boolean')
+  OR (jsonb_typeof(h.images) = 'array' AND NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(h.images) elem
+    WHERE jsonb_typeof(elem) = 'string'
+       OR (jsonb_typeof(elem) = 'object' AND jsonb_typeof(elem->'url') = 'string')
+  )))`;
+app.get("/api/agency/hotels/photoless", authenticate, ...productReaders, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const scopeAgencyId = await productReadScopeAgencyId(req);
+    if (!scopeAgencyId) return res.status(403).json({ error: "PRODUCT_READ_REVOKED" });
+
+    const format = exportFormat(req.query as Record<string, unknown>);
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+    if (!format && (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 1000000))
+      throw httpError(400, "INVALID_PAGINATION");
+
+    const cap = format ? exportRowCap() + 1 : limit;
+    const rows = await pool.query(
+      `SELECT h.id, h.name FROM hotels h
+        WHERE h.owner_agency_id = $1 AND h.status = 'active' AND ${PHOTOLESS_COND}
+        ORDER BY h.name LIMIT $2 OFFSET $3`,
+      [scopeAgencyId, cap, offset]
+    );
+    const items = rows.rows.map(r => ({ id: r.id, name: r.name }));
+
+    if (format) {
+      if (rows.rows.length > exportRowCap()) throw httpError(413, "EXPORT_TOO_LARGE");
+      return exportRows(req, res, {
+        name: "photoless-hotels",
+        columns: ["hotel_id", "hotel_name"],
+        rows: rows.rows.map(r => ({ hotel_id: r.id, hotel_name: r.name })),
+        format,
+        filters: exportFilters(req.query as Record<string, unknown>)
+      });
+    }
+
+    const totalRow = await pool.query(
+      `SELECT count(*)::int AS count FROM hotels h
+        WHERE h.owner_agency_id = $1 AND h.status = 'active' AND ${PHOTOLESS_COND}`,
+      [scopeAgencyId]
+    );
+    res.json({ items, total: totalRow.rows[0].count, limit, offset });
+  } catch (error) { next(error); }
+});
+
 // ---------------------------------------------------------------------------------------------
 // Search (read-only). Writes nothing: no booking, no inventory change, no hold record.
 // Pricing flow: contract → guest nationalities → eligibility (exclusion first) → availability → contract net
@@ -274,6 +348,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
+            h.images AS images,
             s.markup_type, s.markup_value::text AS markup_value, s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
               coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
@@ -302,7 +377,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
                              WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)
                                AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
       WHERE s.agency_id = $1 AND s.active
-      GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
+      GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, h.images, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
 
 /** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
@@ -623,6 +698,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     }
     const serializationStart = performance.now();
     let signingMs = 0;
+    
     const shown: ShownPrice[] = [];
     const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
@@ -643,10 +719,21 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       signingMs += performance.now() - signStart;
       const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
         cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
+      const imageUrls = toImageUrls(row.images);
       return {
         quoteId,
-        hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,
-                 star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
+        hotel: { 
+          id: row.hotel_id, 
+          name: row.hotel_name, 
+          location: row.location, 
+          category: row.category,
+          star: filters.star, 
+          starLabel: filters.starLabel, 
+          propertyType: filters.propertyType, 
+          brand: filters.brand,
+          image: imageUrls[0] ?? null,
+          photoless: imageUrls.length === 0
+        },
         room: { name: row.room_name },
         board: row.board_name,
         boardCode: filters.boardCode,
