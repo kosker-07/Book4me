@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-      "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+      "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],",
+      "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],"
     ]
   ]
 };
