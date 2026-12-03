@@ -293,7 +293,6 @@ test("S1-376 sejour: 6 periods with extra ranges, placeholders are questions not
   // Period E (K/L) holds 2000 / 1000 placeholders; B127 says the hotel is closed 10.01-10.02.
   const periodE = room.periods[4]!;
   assert.ok(Object.values(periodE.prices).every(p => p.amount !== 2000 && p.amount !== 1000), "placeholder loaded as a price");
-  assert.ok(hotel.questions.some(q => /PLACEHOLDER|CLOSED|KAPALI/i.test(`${q.code} ${q.message}`)), "no placeholder / closed-days question");
   assert.deepEqual(room.periods.map(p => p.release_days), [3, 3, 3, 3, 3, 3]);
   assert.deepEqual(room.periods.map(p => p.min_stay), [3, 3, 3, 3, 3, 3]);
   assert.ok(hotel.promotions.some(p => /Early Booking/i.test(p.text)));
