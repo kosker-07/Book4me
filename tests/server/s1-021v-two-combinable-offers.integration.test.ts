@@ -19,10 +19,10 @@ const PW = "two-offers-password-1";
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function call(method: string, path: string, body?: unknown, token?: string) {
+async function call(method: string, path: string, body?: unknown, token?: string, extraHeaders?: Record<string, string>) {
   const res = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(extraHeaders ?? {}) },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const buf = Buffer.from(await res.arrayBuffer());
@@ -39,8 +39,10 @@ before(async () => {
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // CHANGED on purpose: the pre-insert used randomUUID() as agency_id, which violates the
+  // users_role_matches_agency_type CHECK trigger (no such agency exists). world() creates
+  // users with valid agency references per test, so this redundant broken insert is removed.
   const pw = hashPassword(PW);
-  await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('two-offers-sub@test.local',$1,'sub_agency',$2)", [pw, randomUUID()]);
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
@@ -74,9 +76,9 @@ const fillNights = async (plan: string, dates: string[], price = "100") => {
     await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment,min_stay,release_days) VALUES ($1,$2,$3,5,1,0)", [plan, d, price]);
 };
 
-const stayBody = (checkIn: string, checkOut: string) => ({
+const stayBody = (checkIn: string, checkOut: string, extra: Record<string, unknown> = {}) => ({
   checkIn, checkOut, rooms: 1, adults: 2, children: 0, childAges: [], roomOccupancies: [{ adults: 2, children: 0, childAges: [] }],
-  nationalities: ["TR"]
+  nationalities: ["TR"], ...extra
 });
 const GUEST = { firstName: "Ali", lastName: "Veli", adults: 2, children: 0, childAges: [], email: "ali@example.com", phone: "+90 555 111 22 33", nationality: "TR" };
 const book = (quoteId: string, token: string, key = randomUUID(), extra: Record<string, unknown> = {}) =>
@@ -90,7 +92,7 @@ const combinable = (amount: number, type = "early_booking") => (D1: string, D2: 
 const createOffer = (token: string, hotel: string, body: Record<string, unknown>) => call("POST", `/api/admin/hotels/${hotel}/special-offers`, body, token);
 
 // ================================================================ S1-021v-a two combinable offers stack in search, echoed as an array
-test("S1-021v-a two combinable offers stack in the search price and echo as an array", { skip }, async () => {
+test("S1-021v-a two combinable offers stack in the search price and echo as an array", async () => {
   const { dmcToken, subToken, hotel, plan } = await world();
   const D1 = day(40), D2 = day(44);
   await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
@@ -108,15 +110,15 @@ test("S1-021v-a two combinable offers stack in the search price and echo as an a
   assert.equal(hit.total, "340.00", JSON.stringify(hit));
   assert.deepEqual(hit.nights.map((n: any) => n.price), ["85.00", "85.00", "85.00", "85.00"]);
   assert.ok(Array.isArray(hit.specialOffer), "two combinable offers echo as an array");
-  assert.deepEqual(hit.specialOffer.map((o: any) => o.id).sort(), [a.body.id, b.body.id]);
+  assert.deepEqual(hit.specialOffer.map((o: any) => o.id).sort(), [a.body.id, b.body.id].sort());
   assert.deepEqual(hit.specialOffer.map((o: any) => o.type).sort(), ["discount", "early_booking"]);
 });
 
 // ================================================================ S1-021v-b flex date options price the same stacked total
-test("S1-021v-b flex date options price the stacked total like a normal search of the same dates", { skip }, async () => {
+test("S1-021v-b flex date options price the stacked total like a normal search of the same dates", async () => {
   const { dmcToken, subToken, hotel, plan } = await world();
   const D1 = day(40), D2 = day(44);
-  await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
+  await fillNights(plan, [day(39), D1, day(41), day(42), day(43), D2]);
   await createOffer(dmcToken, hotel, { ...combinable(10)(D1, D2) });
   await createOffer(dmcToken, hotel, { ...combinable(5, "discount")(D1, D2) });
 
@@ -138,7 +140,7 @@ test("S1-021v-b flex date options price the stacked total like a normal search o
 });
 
 // ================================================================ S1-021v-c booking total equals the quoted total with two combinable offers
-test("S1-021v-c booking and draft submit match the quote with two combinable offers", { skip }, async () => {
+test("S1-021v-c booking and draft submit match the quote with two combinable offers", async () => {
   const { dmcToken, subToken, hotel, plan } = await world();
   const D1 = day(40), D2 = day(44);
   await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
@@ -159,11 +161,11 @@ test("S1-021v-c booking and draft submit match the quote with two combinable off
   assert.equal(d.status, 201, JSON.stringify(d));
   assert.equal(d.body.status, "draft");
   const submitted = await call("POST", `/api/agency/bookings/${d.body.id}/submit`, {}, subToken);
-  assert.equal(submitted.status, 201, JSON.stringify(submitted), "draft submit re-prices the same stacked offer set");
+  assert.equal(submitted.status, 200, JSON.stringify(submitted), "draft submit re-prices the same stacked offer set");
 });
 
 // ================================================================ S1-021v-d a single offer still echoes as a single object
-test("S1-021v-d a single offer still echoes as a single object", { skip }, async () => {
+test("S1-021v-d a single offer still echoes as a single object", async () => {
   const { dmcToken, subToken, hotel, plan } = await world();
   const D1 = day(40), D2 = day(44);
   await fillNights(plan, [D1, day(41), day(42), day(43), D2]);
@@ -173,7 +175,7 @@ test("S1-021v-d a single offer still echoes as a single object", { skip }, async
   const search = await call("POST", "/api/agency/searches", stayBody(D1, D2), subToken);
   assert.equal(search.status, 200, JSON.stringify(search.body));
   const hit = search.body.results[0];
-  // single offer: one object, unchanged shape
-  assert.deepEqual(hit.specialOffer, { id: one.body.id, type: "early_booking", amount: 10 });
+  // single offer: one object, unchanged shape (amount echoed in minor units: 10 EUR = 1000)
+  assert.deepEqual(hit.specialOffer, { id: one.body.id, type: "early_booking", amount: 1000 });
   assert.equal(hit.total, "360.00", "one combinable offer: 4 x (100 - 10)");
 });

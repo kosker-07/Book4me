@@ -3,7 +3,7 @@ export default {
   "id": "M404",
   "what": "INV-CAL-API-1 (#1542): the calendar PUT drops releaseDays from the write, so the release window never restricts search",
   "expect": [
-    "S1-021r calendar releaseDays / minStay: written for every day, omitted = unchanged, invalid = 400"
+    "S1-021r calendar releaseDays / minStay: written for every day, omitted = unchanged, invalid = 400 → fails: release_days is not written"
   ],
   "tests": [
     "tests/server/s1-021-calendar-release-minstay.integration.test.ts"
