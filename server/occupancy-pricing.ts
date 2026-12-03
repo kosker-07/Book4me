@@ -5,15 +5,25 @@
 export interface ParsedOccupancy { adults: number; children: number; ranges: [number, number][] }
 export type OccupancyPrices = Record<string, number>;
 
-const ADULT_KEYS: Record<string, number> = { sgl: 1, pax1: 1, dbl: 2, pax2: 2, dbl_exb: 3, pax3: 3, pax4: 4, pax5: 5 };
+const ADULT_KEYS: Record<string, number> = {
+  sgl: 1, pax1: 1, single_room: 1, dbl: 2, pax2: 2, double_room: 2, twin_room: 2,
+  dbl_exb: 3, pax3: 3, triple_room: 3, pax4: 4, quad_room: 4, four_adults: 4, pax5: 5,
+};
 
-/** "child_2_adl_1_chd_2_11_99" → 2 adults + 1 child aged 2–11.99; several child ranges may follow the count. */
+/** "child_2_adl_1_chd_2_11_99" → 2 adults + 1 child aged 2–11.99; several child ranges may follow the count.
+ *  A price list's own label keeps its words ("2_adults_1_child_00_12_99"), so that form parses too. Labels
+ *  are stored as a 24-character slug, which can cut the last two hundredths to one digit ("_9" for "_99");
+ *  ages are whole years, so the cut range end still answers the same ages. */
 export function parseOccupancyKey(key: string): ParsedOccupancy | null {
   if (key in ADULT_KEYS) return { adults: ADULT_KEYS[key]!, children: 0, ranges: [] };
-  const m = /^child_(\d)_?adl?_(\d)_chd((?:_\d{1,2}_\d{1,2}_\d{2})+)$/.exec(key);
+  const adultsOnly = /^(\d+)_adults?$/.exec(key);
+  if (adultsOnly) { const adults = Number(adultsOnly[1]); return adults >= 1 && adults <= 9 ? { adults, children: 0, ranges: [] } : null; }
+  const m = /^child_(\d)_?adl?_(\d)_chd((?:_\d{1,2}_\d{1,2}_\d{1,2})+)$/.exec(key)
+    ?? /^(\d+)_adults?_(\d+)_child(?:ren)?((?:_\d{1,2}_\d{1,2}_\d{1,2})+)$/.exec(key);
   if (!m) return null;
   const adults = Number(m[1]), children = Number(m[2]);
-  const ranges: [number, number][] = [...m[3]!.matchAll(/_(\d{1,2})_(\d{1,2})_(\d{2})/g)].map(r => [Number(r[1]), Number(r[2]) + Number(r[3]) / 100]);
+  const ranges: [number, number][] = [...m[3]!.matchAll(/_(\d{1,2})_(\d{1,2})_(\d{1,2})/g)]
+    .map(r => [Number(r[1]), Number(r[2]) + Number(r[3]) / (r[3]!.length === 2 ? 100 : 10)]);
   if (adults < 1 || children < 1 || (ranges.length !== 1 && ranges.length !== children) || ranges.some(([a, b]) => a > b)) return null;
   return { adults, children, ranges };
 }

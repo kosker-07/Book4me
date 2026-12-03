@@ -68,16 +68,19 @@ export function planHotel(h: GridHotel): HotelPlan {
     const occupancyPrices: Record<string, number>[] = [];
     for (const p of room.periods) {
       const price = roomPrice(p);
-      if (price === null) { plan.errors.push({ room: room.name.trim(), from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); continue; }
+      // S1-379e: Keep periods even if price is null; the MISSING_DOUBLE_PRICE answer will supply it
+      if (price === null) { plan.errors.push({ room: room.name.trim(), from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); }
       const allotment = Number.isInteger(p.allotment) && p.allotment >= 0 ? p.allotment : 0;
       const minStay = Number.isInteger(p.min_stay) && p.min_stay! >= 1 && p.min_stay! <= 60 ? p.min_stay : null;
       const release = Number.isInteger(p.release_days) && p.release_days! >= 0 && p.release_days! <= 365 ? p.release_days : null;
+      // S1-379e: Use 0 as placeholder for null prices; will be replaced by MISSING_DOUBLE_PRICE answer
+      const effectivePrice = price ?? 0;
       occupancyPrices.push(p.prices);
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
         const days = nights(r.from, r.to);
         if (!days) { plan.errors.push({ room: room.name.trim(), from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
         let overlap = false;
-        for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price, allotment, occupancy: p.prices, minStay, release }); }
+        for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price: price ?? 0, allotment, occupancy: p.prices, minStay, release }); }
         if (overlap) plan.warnings.push({ room: room.name.trim(), from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
       }
     }
@@ -86,7 +89,7 @@ export function planHotel(h: GridHotel): HotelPlan {
     if (!byDate.size && !hasMissingDouble) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
-    plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
+    plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => (at(d).price ?? 0).toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
       releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null });
     const first = dates[0]!, last = dates[dates.length - 1]!;
