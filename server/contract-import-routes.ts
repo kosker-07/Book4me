@@ -123,10 +123,11 @@ function capacityFromBody(body: Record<string, unknown>): CapacityInput[] {
 
 // #1580 preview contract: an unread cell or a question keeps the import open until the user
 // answers it on the import itself (PATCH /resolve) or in the confirm body.
-type OpenCount = { unread: number; questions: number };
-const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: { answer?: unknown }[] }): OpenCount => ({
+type OpenCount = { unread: number; questions: number; capacityMissing: number };
+const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: { answer?: unknown }[]; capacityMissing?: { hotel: string; room: string }[] }): OpenCount => ({
   unread: (preview.unread ?? []).filter((u) => u.resolution == null).length,
   questions: (preview.questions ?? []).filter((q) => q.answer == null).length,
+  capacityMissing: (preview.capacityMissing ?? []).length,
 });
 const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
   importId: imp.id, sha256: imp.file_sha256, status: imp.status,
@@ -173,11 +174,13 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let fileName = String(req.headers["x-file-name"] ?? "");
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
   fileName = fileName.slice(0, 200);
+  // S1-375: compute capacityMissing for the preview so confirm can enforce it
+  const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions })])).rows[0].id;
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
-    unread, questions, open: { unread: unread.length, questions: questions.length } });
+    unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
 
 contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
@@ -244,6 +247,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
   // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
+  // S1-375: rooms with unreadable capacity also block the import.
   // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
   const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null }[] =
     (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
@@ -256,7 +260,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const openQuestions = questionRows.filter((q) => !answered.has(q.id));
   if (unreadRows.length || openQuestions.length) {
     throw httpError(400, "IMPORT_UNRESOLVED", {
-      open: { unread: unreadRows.length, questions: openQuestions.length },
+      open: { unread: unreadRows.length, questions: openQuestions.length, capacityMissing: (imp.preview.capacityMissing ?? []).length },
       unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
     });
   }
@@ -286,7 +290,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
-  // Only check for capacity if the preview flagged rooms as missing capacity (new path imports)
+  // S1-375: if the preview flagged rooms as missing capacity, confirm must supply it or be refused with 400
   const capacityMissing = imp.preview.capacityMissing ?? [];
   const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
   if (capacityMissing.length > 0) {
@@ -300,7 +304,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         }
       }
     }
-    if (missing.length) throw httpError(409, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
+    if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   }
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
