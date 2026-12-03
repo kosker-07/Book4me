@@ -17,6 +17,7 @@ import { h, HOTEL_SQL, managers, ownedHotel, productReaders, productWriters, RAT
 import { isCalendarDate, UUID_RE, validateRatePlanTerms } from "./validation";
 import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
+import { contractHealth } from "./contract-health";
 import { parseMinor } from "./pricing";
 import { invalidateFreshRatesCache } from "./fx";
 
@@ -173,6 +174,26 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(
   const list = String(req.query.nationalities ?? "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
   if (!list.length || list.length > 50 || !list.every(isCountryCode)) throw httpError(400, "NATIONALITIES_REQUIRED");
   res.json(evaluateContract(await rulesOf(id), list));
+}));
+
+// Read-only contract health: per-contract findings.
+contractRouter.get("/api/admin/contracts/:id/health", ...productReaders, h(async (req, res) => {
+  const id = uuidParam(req);
+  await ownedHotel(pool, req, CONTRACT_SQL, id);
+  res.json(await contractHealth(pool, id));
+}));
+
+// Contract health aggregated across all contracts of a hotel.
+contractRouter.get("/api/admin/hotels/:id/contract-health", ...productReaders, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const contracts = (await pool.query("SELECT id FROM hotel_contracts WHERE hotel_id = $1 ORDER BY id", [hotelId])).rows;
+  const findings: unknown[] = [];
+  for (const c of contracts) {
+    const r = await contractHealth(pool, c.id);
+    findings.push(...r.findings);
+  }
+  res.json({ findings });
 }));
 
 // ---------------------------------------------------------------- market groups (platform-wide reference data)

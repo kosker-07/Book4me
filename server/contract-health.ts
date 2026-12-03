@@ -1,0 +1,95 @@
+// Read-only contract health check (S1.41 §2, S1-431).
+// Reports findings for a contract: zero prices, price/allotment mismatches,
+// default-capacity rooms, unknown ("Contract rate") boards, sourceless rate plans,
+// period gaps and overlapping contract periods. Never writes anything.
+import { pool } from "./db";
+
+const DEFAULT_CAPACITY = { adults: 2, children: 0 };
+
+export interface HealthFinding {
+  type: "zero_price" | "price_without_allotment" | "allotment_without_price"
+    | "default_capacity" | "unknown_board" | "sourceless" | "period_gap" | "period_overlap";
+  contractId: string;
+  ratePlanId?: string;
+  roomId?: string;
+  stayDate?: string;
+  detail: string;
+}
+
+function num(v: unknown): number { return Number(v ?? 0); }
+
+export async function contractHealth(database: { query: (...a: unknown[]) => Promise<any> }, contractId: string): Promise<{ findings: HealthFinding[] }> {
+  const findings: HealthFinding[] = [];
+  const contract = (await database.query("SELECT id, hotel_id, valid_from, valid_to FROM hotel_contracts WHERE id = $1", [contractId])).rows[0];
+  if (!contract) return { findings };
+
+  const plans = (await database.query(
+    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.import_meta, r.id AS room_id, r.max_adults, r.max_children
+       FROM contract_rate_plans crp
+       JOIN rate_plans rp ON rp.id = crp.rate_plan_id
+       JOIN rooms r ON r.id = rp.room_id
+      WHERE crp.contract_id = $1`, [contractId])).rows;
+
+  const vf = contract.valid_from, vt = contract.valid_to;
+  const hasPeriod = vf !== null && vt !== null;
+  const dayCount = hasPeriod ? Math.round((new Date(vt as string).getTime() - new Date(vf as string).getTime()) / 86400000) + 1 : 0;
+
+  for (const rp of plans) {
+    const meta = rp.import_meta ?? null;
+    const source = meta && typeof meta === "object" ? (meta as { source?: unknown }).source : undefined;
+
+    if (rp.board_name === "Contract rate") {
+      findings.push({ type: "unknown_board", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+        detail: 'pansiyon adı "Contract rate" (belirtilmemiş)' });
+    }
+    if (!source) {
+      findings.push({ type: "sourceless", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+        detail: "fiyat kaynağı kaydı yok" });
+    }
+    if ((rp.max_adults ?? 0) === DEFAULT_CAPACITY.adults && (rp.max_children ?? 0) === DEFAULT_CAPACITY.children) {
+      findings.push({ type: "default_capacity", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+        detail: `oda kapasitesi varsayılan ${DEFAULT_CAPACITY.adults}/${DEFAULT_CAPACITY.children}` });
+    }
+
+    if (hasPeriod) {
+      const nights = (await database.query(
+        `SELECT stay_date, price, allotment FROM inventory_daily
+          WHERE rate_plan_id = $1 AND stay_date BETWEEN $2 AND $3 ORDER BY stay_date`,
+        [rp.rate_plan_id, vf, vt])).rows;
+
+      if (nights.length < dayCount) {
+        findings.push({ type: "period_gap", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+          detail: `dönem içinde ${dayCount - nights.length} gece için envanter kaydı eksik` });
+      }
+
+      for (const n of nights) {
+        const price = num(n.price), allotment = num(n.allotment);
+        if (price === 0) {
+          findings.push({ type: "zero_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: n.stay_date as string, detail: `fiyat 0,00 (${n.stay_date})` });
+        } else if (allotment === 0) {
+          findings.push({ type: "price_without_allotment", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: n.stay_date as string, detail: `fiyat var ama kontenjan 0 (${n.stay_date})` });
+        }
+        if (allotment > 0 && price === 0) {
+          findings.push({ type: "allotment_without_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: n.stay_date as string, detail: `kontenjan var ama fiyat 0,00 (${n.stay_date})` });
+        }
+      }
+    }
+  }
+
+  if (hasPeriod) {
+    const overlap = (await database.query(
+      `SELECT id FROM hotel_contracts WHERE hotel_id = $1 AND id <> $2
+        AND valid_from IS NOT NULL AND valid_to IS NOT NULL
+        AND valid_from <= $3 AND valid_to >= $4`,
+      [contract.hotel_id, contract.id, vt, vf])).rows;
+    if (overlap.length) {
+      findings.push({ type: "period_overlap", contractId: contract.id,
+        detail: "aynı otelde başka bir kontratla dönem çakışması" });
+    }
+  }
+
+  return { findings };
+}
