@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/agents/tenant.ts",
-    "  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {\n    dataClass: dataClassForTools(tools),\n  });",
+    "  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {\n    dataClass: dataClassForTools(tools),\n    onLateUsage: attempt => runId\n      ? rawStore.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)\n      : Promise.resolve(),\n  });",
     "  const routed = null;"
     ],
     [

@@ -4,7 +4,7 @@
 import type { Agent, RunResult, RunStore } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
-import { pgRunStore } from "../store";
+import { pgRunStore as pgRunStoreBase } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
 import { routedAgentModel, assertModelOverrideAllowed } from "../router";
@@ -188,10 +188,23 @@ export async function runTenantAssistant(
     model: String(row.model),
     dailyTokenBudget: claim.budget,
   }, tools);
+  // Capture the run id at creation so a timed-out provider's late reply is still metered on this run,
+  // even when a later attempt fails or the run falls back to the next provider.
+  let runId: string | null = null;
+  const rawStore = pgRunStoreBase(db);
+  const trackedStore: RunStore = {
+    ...rawStore,
+    startRun: async (agentId, tenantIdArg, trigger) => (runId = await rawStore.startRun(agentId, tenantIdArg, trigger)),
+  };
+  // Local factory keeps the M375 scoped-store call shape while layering the run-id tracker underneath it.
+  const pgRunStore = (_db: Db): RunStore => trackedStore;
   // Every tenant run goes through the one paid router so a provider not cleared for its data class is
   // never reached (S2-A4-AC03). The class comes from the tenant tool set, like a platform agent's.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
     dataClass: dataClassForTools(tools),
+    onLateUsage: attempt => runId
+      ? rawStore.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
+      : Promise.resolve(),
   });
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
