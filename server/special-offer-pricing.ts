@@ -70,13 +70,19 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
 
-  const bestNonCombSavings = bestNonComb ? offerSavings(bestNonComb, nightPrices, nights) : 0;
+  let winner: SpecialOffer | null = bestNonComb;
+  let winnerSavings = winner ? offerSavings(winner, nightPrices, nights) : 0;
+  for (const o of nonComb) {
+    const s = offerSavings(o, nightPrices, nights);
+    if (s > winnerSavings || (s === winnerSavings && o.id < (winner?.id ?? ""))) { winner = o; winnerSavings = s; }
+  }
+  const bestNonCombSavings = winnerSavings;
 
   let combSavings = 0;
   for (const o of comb) combSavings += offerSavings(o, nightPrices, nights);
 
   if (comb.length > 0 && combSavings > 0 && combSavings >= bestNonCombSavings) return comb;
-  if (bestNonComb) return [bestNonComb];
+  if (winner) return [winner];
   return null;
 }
 
