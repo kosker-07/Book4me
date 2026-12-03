@@ -429,7 +429,7 @@ const SPECIAL_OFFER_COLUMNS = {
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
 const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
-    s.amount_minor::float8 / power(10::numeric, coalesce((SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = s.hotel_id LIMIT 1), 2)) AS amount,
+    s.amount_minor::float8 / power(10::numeric, coalesce((SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = s.hotel_id ORDER BY rp.id LIMIT 1), 2)) AS amount,
     s.combinable,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
