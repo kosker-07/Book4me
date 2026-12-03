@@ -1819,7 +1819,7 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null
       ? parseMinor(String(b.priceSnapshot.event_supplement_total), Number(b.priceSnapshot?.contract_minor_units ?? 2))
       : null,
-    eventSupplements: b.priceSnapshot?.event_supplements ? JSON.parse(String(b.priceSnapshot.event_supplements)) : null,
+    eventSupplements: b.priceSnapshot?.event_supplements ?? null,
     minorUnits: Number(b.priceSnapshot?.contract_minor_units ?? 2)
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
@@ -1895,7 +1895,7 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         eventSupplementTotalMinor: snap.event_supplement_total != null
           ? parseMinor(String(snap.event_supplement_total), Number(snap.contract_minor_units ?? 2))
           : null,
-        eventSupplements: snap.event_supplements ? JSON.parse(String(snap.event_supplements)) : null,
+        eventSupplements: snap.event_supplements ?? null,
         minorUnits: Number(snap.contract_minor_units ?? 2)
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
