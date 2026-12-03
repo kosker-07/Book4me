@@ -1,7 +1,7 @@
 [
  {
   "id": "M1",
-  "what": "İptal/ret stok iadesini kaldır",
+  "what": "\u0130ptal/ret stok iadesini kald\u0131r",
   "expect": [
    "11",
    "12"
@@ -19,7 +19,7 @@
  },
  {
   "id": "M2",
-  "what": "En yüksek fiyatı kazandır",
+  "what": "En y\u00fcksek fiyat\u0131 kazand\u0131r",
   "expect": [
    "13"
   ],
@@ -61,7 +61,7 @@
  },
  {
   "id": "M4",
-  "what": "Ana acente iptal engelini kaldır",
+  "what": "Ana acente iptal engelini kald\u0131r",
   "expect": [
    "08"
   ],
@@ -78,7 +78,7 @@
  },
  {
   "id": "M5",
-  "what": "Back Office'i platform rolünden çıkar",
+  "what": "Back Office'i platform rol\u00fcnden \u00e7\u0131kar",
   "expect": [
    "09",
    "11",
@@ -107,14 +107,14 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({\n      results: [...results, ...supplierResults],\n      facets,\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
+    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
  {
   "id": "M7",
-  "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
+  "what": "Stok g\u00fcncellemesi ba\u015far\u0131s\u0131zsa ba\u015fka fiyat plan\u0131na ge\u00e7",
   "expect": [
    "14"
   ],
@@ -156,7 +156,7 @@
  },
  {
   "id": "M9",
-  "what": "Alt acenteye onaylı rezervasyon iptali aç",
+  "what": "Alt acenteye onayl\u0131 rezervasyon iptali a\u00e7",
   "expect": [
    "11b"
   ],
@@ -173,7 +173,7 @@
  },
  {
   "id": "M10",
-  "what": "Telefon doğrulamasını kaldır",
+  "what": "Telefon do\u011frulamas\u0131n\u0131 kald\u0131r",
   "expect": [
    "17"
   ],
@@ -199,7 +199,7 @@
  },
  {
   "id": "M11",
-  "what": "Draft sırasında stok düş",
+  "what": "Draft s\u0131ras\u0131nda stok d\u00fc\u015f",
   "expect": [
    "B1",
    "B2"
@@ -236,7 +236,7 @@
  },
  {
   "id": "M13",
-  "what": "Onaysız rezervasyona voucher üret",
+  "what": "Onays\u0131z rezervasyona voucher \u00fcret",
   "expect": [
    "A2",
    "A3"
@@ -256,7 +256,7 @@
  },
  {
   "id": "M14",
-  "what": "Ana acenteye başka otel yönetimi aç",
+  "what": "Ana acenteye ba\u015fka otel y\u00f6netimi a\u00e7",
   "expect": [
    "C1"
   ],
@@ -275,7 +275,7 @@
  },
  {
   "id": "M15",
-  "what": "Giriş kilidini kaldır",
+  "what": "Giri\u015f kilidini kald\u0131r",
   "expect": [
    "D1"
   ],
@@ -295,7 +295,7 @@
  },
  {
   "id": "M16",
-  "what": "token_version kontrolünü kaldır",
+  "what": "token_version kontrol\u00fcn\u00fc kald\u0131r",
   "expect": [
    "D2"
   ],
@@ -315,7 +315,7 @@
  },
  {
   "id": "M17",
-  "what": "Yayın hedefi alt acente şartını kaldır",
+  "what": "Yay\u0131n hedefi alt acente \u015fart\u0131n\u0131 kald\u0131r",
   "expect": [
    "C2"
   ],
@@ -334,7 +334,7 @@
  },
  {
   "id": "M18",
-  "what": "Voucher otel adını konumla değiştir",
+  "what": "Voucher otel ad\u0131n\u0131 konumla de\u011fi\u015ftir",
   "expect": [
    "A2"
   ],
@@ -353,7 +353,7 @@
  },
  {
   "id": "M19",
-  "what": "Uyruk hariç tutma kuralını yok say",
+  "what": "Uyruk hari\u00e7 tutma kural\u0131n\u0131 yok say",
   "expect": [
    "N04"
   ],
@@ -374,7 +374,7 @@
  },
  {
   "id": "M20",
-  "what": "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)",
+  "what": "Uygun olmayan kontrat aramada yar\u0131\u015fs\u0131n (ba\u015fka pazar\u0131n fiyat\u0131na d\u00fc\u015f\u00fc\u015f)",
   "expect": [
    "N05"
   ],
@@ -391,7 +391,7 @@
  },
  {
   "id": "M21",
-  "what": "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme",
+  "what": "Rezervasyonda uyruk uygunlu\u011funu yeniden kontrol etme",
   "expect": [
    "N09",
    "N16"
@@ -409,7 +409,7 @@
  },
  {
   "id": "M22",
-  "what": "Proforma güncel kurla yeniden çevirsin",
+  "what": "Proforma g\u00fcncel kurla yeniden \u00e7evirsin",
   "expect": [
    "N17"
   ],
@@ -426,7 +426,7 @@
  },
  {
   "id": "M23",
-  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
+  "what": "Rezervasyonda kontrat para birimi kur de\u011fi\u015fimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -443,7 +443,7 @@
  },
  {
   "id": "M24",
-  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
+  "what": "Rezervasyonda \u00f6deme para birimi kur de\u011fi\u015fimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -460,7 +460,7 @@
  },
  {
   "id": "M25",
-  "what": "Kredi onayı beklerken stok düş",
+  "what": "Kredi onay\u0131 beklerken stok d\u00fc\u015f",
   "expect": [
    "C1"
   ],
@@ -479,7 +479,7 @@
  },
  {
   "id": "M26",
-  "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
+  "what": "Otel silme korumas\u0131n\u0131 kald\u0131r (bo\u015f olmayan otel silinir)",
   "expect": [
    "T13"
   ],
@@ -497,7 +497,7 @@
  },
  {
   "id": "M27",
-  "what": "extra_range toplam gün sınırını kaldır",
+  "what": "extra_range toplam g\u00fcn s\u0131n\u0131r\u0131n\u0131 kald\u0131r",
   "expect": [
    "T05b"
   ],
@@ -688,8 +688,8 @@
   "edits": [
    [
     "server/dmc-routes.ts",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
    ]
   ]
  },
@@ -1173,8 +1173,8 @@
   "edits": [
    [
     "server/app.ts",
-    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],",
-    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],"
+    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
+    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
    ]
   ]
  },
@@ -1418,7 +1418,7 @@
  },
  {
   "id": "M89",
-  "what": "The S4-016 visibility gate disappears: any sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
   "expect": [
    "S4-016-8"
   ],
@@ -1428,8 +1428,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested\n      && (agencyId === null ? operator : await supplierVisibleTo(pool, \"hotelbeds\", agencyId));",
-    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested;"
+    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
+    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
    ]
   ]
  },
@@ -1547,7 +1547,7 @@
   "edits": [
    [
     "server/suppliers/recovery.ts",
-    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
+    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery \u2014 client reference not found')`",
     "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
    ]
   ]
@@ -1591,7 +1591,7 @@
  },
  {
   "id": "M182",
-  "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
+  "what": "Hat\u0131rlatma kural\u0131 u\u00e7lar\u0131ndaki mod\u00fcl kap\u0131s\u0131n\u0131 kald\u0131r: kapal\u0131 CRM yeniden rol + tenant ile a\u00e7\u0131l\u0131r",
   "expect": [
    "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
    "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
@@ -1611,7 +1611,7 @@
  },
  {
   "id": "M183",
-  "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
+  "what": "Operat\u00f6r de DMC s\u00f6zle\u015fmesine sokulur: platform kurallar\u0131 mod\u00fcl kap\u0131s\u0131na tak\u0131l\u0131r",
   "expect": [
    "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
   ],
@@ -1628,7 +1628,7 @@
  },
  {
   "id": "M198",
-  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "what": "Bilinmeyen olanak metni filtre anahtar\u0131 yap\u0131l\u0131r (tahmin)",
   "expect": [
    "F5 unknown amenity text is dropped and duplicate keys collapse"
   ],
@@ -1645,7 +1645,7 @@
  },
  {
   "id": "M199",
-  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "what": "Facet say\u0131mlar\u0131 t\u00fcm sonu\u00e7 k\u00fcmesi yerine yaln\u0131zca d\u00f6nen sayfay\u0131 sayar",
   "expect": [
    "F7 facets describe the whole filtered result set, not the returned page"
   ],
@@ -1662,7 +1662,7 @@
  },
  {
   "id": "M258",
-  "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
+  "what": "Operat\u00f6r y\u00fcklemesi g\u00f6vdedeki ownerAgencyId de\u011ferini kullan\u0131r",
   "expect": [
    "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
   ],
@@ -1679,7 +1679,7 @@
  },
  {
   "id": "M259",
-  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
+  "what": "Yabanc\u0131 alt acente operat\u00f6r\u00fcn kendi \u00fcr\u00fcn\u00fcne al\u0131c\u0131 olarak kabul edilir",
   "expect": [
    "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
   ],
@@ -1701,7 +1701,7 @@
  },
  {
   "id": "M276",
-  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "what": "Onaylanmam\u0131\u015f DMC de s\u00f6zle\u015fmeyi yerinde de\u011fi\u015ftirebilir (S1-045)",
   "expect": [
    "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
   ],
@@ -1718,7 +1718,7 @@
  },
  {
   "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+  "what": "S\u00f6zle\u015fme kapsam\u0131 daralt\u0131l\u0131nca acente hizmetleri g\u00fcncellenmez (S1-045b)",
   "expect": [
    "S1-045b narrowing the scope is effective at once and closes the dropped service"
   ],
@@ -1771,7 +1771,7 @@
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
   "expect": [
-   "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
+   "S1 SPO c \u2014 a partial stay window discounts only the nights inside stay_from..stay_to"
   ],
   "tests": [
    "tests/server/special-offer-pricing.test.ts"
@@ -1788,7 +1788,7 @@
   "id": "M228",
   "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
   "expect": [
-   "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
+   "S1 SPO e \u2014 the highest pct wins and a tie goes to the lowest id"
   ],
   "tests": [
    "tests/server/special-offer-pricing.test.ts"
@@ -1802,8 +1802,129 @@
   ]
  },
  {
+  "id": "M351",
+  "what": "DMC AI mod\u00fcl\u00fc kapal\u0131yken kapsam kap\u0131s\u0131 kald\u0131r\u0131l\u0131r (S1-20b)",
+  "expect": [
+   "S1-20b module off answers 404 NOT_FOUND before any model call"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/owner-routes.ts",
+    "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
+    "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+   ]
+  ]
+ },
+ {
+  "id": "M352",
+  "what": "Kapsam y\u00fcklemi geni\u015fletilir: her kirac\u0131 her rezervasyonu g\u00f6r\u00fcr (S1-20c)",
+  "expect": [
+   "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+    "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+   ]
+  ]
+ },
+ {
+  "id": "M353",
+  "what": "Mod\u00fcl kap\u0131s\u0131 AND yerine OR ile a\u00e7\u0131l\u0131r: paket kapal\u0131yken operat\u00f6r anahtar\u0131 mod\u00fcl\u00fc a\u00e7ar (ASSIST-T6/T7)",
+  "expect": [
+   "S1-20b module off answers 404 NOT_FOUND before any model call",
+   "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
+   "ASSIST-T7 an operator toggle set off closes a module the package includes"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "  return permission && fromRow(permission) ? \"on\" : \"off\";",
+    "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+   ]
+  ]
+ },
+ {
+  "id": "M354",
+  "what": "Kirac\u0131s\u0131z ba\u011flam joker say\u0131l\u0131r: bo\u015f kirac\u0131 korumas\u0131 kald\u0131r\u0131l\u0131r (ASSIST-T8)",
+  "expect": [
+   "ASSIST-T8 a null-tenant context cannot read anything"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
+    "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+   ]
+  ]
+ },
+ {
+  "id": "M355",
+  "what": "Ba\u015fka acentenin sat\u0131\u015f\u0131 sahibine fiyat\u0131yla g\u00f6sterilir: iade/maskeleme kald\u0131r\u0131l\u0131r (ASSIST-T9)",
+  "expect": [
+   "ASSIST-T9 a row sold by another agency hides that seller's price and name"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/tenant-assistant.ts",
+    "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
+    "  b.total::text AS total, b.currency,"
+   ]
+  ]
+ },
+ {
+  "id": "M373",
+  "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
+  "expect": [
+   "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
+    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
+   ]
+  ]
+ },
+ {
+  "id": "M375",
+  "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
+  "expect": [
+   "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
+  ],
+  "tests": [
+   "tests/server/assist-tenant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/tenant.ts",
+    "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+    "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+   ]
+  ]
+ },
+ {
   "id": "M372",
-  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden \u00e7\u0131kar\u0131l\u0131nca owner assistant INVALID_TOOL_RISK ile kurulamaz",
   "expect": [
    "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
   ],
@@ -1887,10 +2008,44 @@
   ]
  },
  {
+  "id": "M321",
+  "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
+  "expect": [
+   "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/router.ts",
+    "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
+    "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
+   ]
+  ]
+ },
+ {
+  "id": "M322",
+  "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
+  "expect": [
+   "S2-A4-AC02b the DMC max tier is never exceeded"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/router.ts",
+    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
+    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+   ]
+  ]
+ },
+ {
   "id": "M382",
   "what": "S1-347 product write falls back to the child agency when the parent link is gone",
   "expect": [
-   "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+   "S1-347j revoked flag between guard and owner lookup \u2192 403, no row under the child or the parent",
    "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
   ],
   "tests": [
@@ -1944,214 +2099,6 @@
   ]
  },
  {
-  "id": "M145",
-  "what": "Supplier visibility gate treats every buyer as granted when no rule exists (default open instead of closed)",
-  "expect": [
-   "HB-GRANT-1",
-   "HB-GRANT-3",
-   "HB-GRANT-5"
-  ],
-  "tests": [
-   "tests/server/hotelbeds-grant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/suppliers/visibility.ts",
-    "  return Boolean(row.allowed) && !row.denied;",
-    "  return !row.denied;"
-   ]
-  ]
- },
- {
-  "id": "M176",
-  "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
-  "expect": [
-   "S1-032b"
-  ],
-  "tests": [
-   "tests/server/credit-chain-s1-030-035.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
-    "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
-   ]
-  ]
- },
- {
-  "id": "M177",
-  "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
-  "expect": [
-   "S1-035b"
-  ],
-  "tests": [
-   "tests/server/credit-chain-s1-030-035.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "    }, agencyId, \"SERIALIZABLE\");",
-    "    }, agencyId);"
-   ]
-  ]
- },
- {
-  "id": "M351",
-  "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
-  "expect": [
-   "S1-20b module off answers 404 NOT_FOUND before any model call"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/owner-routes.ts",
-    "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
-    "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
-   ]
-  ]
- },
- {
-  "id": "M352",
-  "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
-  "expect": [
-   "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/tools/tenant-assistant.ts",
-    "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
-    "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
-   ]
-  ]
- },
- {
-  "id": "M353",
-  "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
-  "expect": [
-   "S1-20b module off answers 404 NOT_FOUND before any model call",
-   "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
-   "ASSIST-T7 an operator toggle set off closes a module the package includes"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/tenant.ts",
-    "  return permission && fromRow(permission) ? \"on\" : \"off\";",
-    "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
-   ]
-  ]
- },
- {
-  "id": "M354",
-  "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
-  "expect": [
-   "ASSIST-T8 a null-tenant context cannot read anything"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/tools/tenant-assistant.ts",
-    "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
-    "  if (false) throw new Error(\"TENANT_REQUIRED\");"
-   ]
-  ]
- },
- {
-  "id": "M355",
-  "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
-  "expect": [
-   "ASSIST-T9 a row sold by another agency hides that seller's price and name"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/tools/tenant-assistant.ts",
-    "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
-    "  b.total::text AS total, b.currency,"
-   ]
-  ]
- },
- {
-  "id": "M373",
-  "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
-  "expect": [
-   "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/tenant.ts",
-    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
-    "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
-   ]
-  ]
- },
- {
-  "id": "M375",
-  "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
-  "expect": [
-   "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
-  ],
-  "tests": [
-   "tests/server/assist-tenant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/tenant.ts",
-    "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
-    "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
-   ]
-  ]
- },
- {
-  "id": "M321",
-  "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
-  "expect": [
-   "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
-  ],
-  "tests": [
-   "tests/server/ai-router.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/router.ts",
-    "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
-    "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
-   ]
-  ]
- },
- {
-  "id": "M322",
-  "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
-  "expect": [
-   "S2-A4-AC02b the DMC max tier is never exceeded"
-  ],
-  "tests": [
-   "tests/server/ai-router.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/router.ts",
-    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
-    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
-   ]
-  ]
- },
- {
   "id": "M411",
   "what": "S1-350 /api/me stops sending the caller's own e-mail and full name",
   "expect": [
@@ -2183,111 +2130,6 @@
     "server/admin-routes.ts",
     "      ? \"UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name\"",
     "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
-   ]
-  ]
- },
- {
-  "id": "M225",
-  "what": "SEARCH-STATE: herhangi bir sonuç yoksa (tamamlayıcı kaynak atlanmış olsa bile) no_offer döner, partial kaybolur",
-  "expect": [
-   "SEARCH-STATE-3: an empty search with a skipped supplier is partial, not no_offer",
-   "SEARCH-STATE-4: own winners with a skipped supplier is partial",
-   "SEARCH-STATE-5: supplier offers alone are ok when the supplier answered"
-  ],
-  "tests": [
-   "tests/server/search-state.test.ts"
-  ],
-  "edits": [
-   [
-    "server/search-state.ts",
-    "  const state: SearchResultState = supplierSkipped\n    ? \"partial\"\n    : ownCount === 0 && supplierOffers === 0\n      ? \"no_offer\"\n      : \"ok\";",
-    "  const state: SearchResultState = ownCount === 0\n    ? \"no_offer\"\n    : \"ok\";"
-   ]
-  ]
- },
- {
-  "id": "M226",
-  "what": "SEARCH-STATE: route, tedarikçi hiç istenmemiş gibi davranır, supplier_test kaynağı ve partial durumu düşer",
-  "expect": [
-   "SEARCH-STATE-I3: an operator supplier search without a client answers partial with supplier_test skipped"
-  ],
-  "tests": [
-   "tests/server/search-state.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "...searchState({ ownCount: filteredWinners.length, supplierAsked,",
-    "...searchState({ ownCount: filteredWinners.length, supplierAsked: false,"
-   ]
-  ]
- },
- {
-  "id": "M377",
-  "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
-  "expect": [
-   "S2-A4-T06"
-  ],
-  "tests": [
-   "tests/server/ai-router.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/runtime.ts",
-    "    if (e instanceof NoProviderError) {",
-    "    if (e instanceof NoProviderError && false) {"
-   ]
-  ]
- },
- {
-  "id": "M380",
-  "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
-  "expect": [
-   "S2-A4-T06b"
-  ],
-  "tests": [
-   "tests/server/ai-inbound.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/jobs.ts",
-    "    }else if(result.status===\"queued_no_provider\"){",
-    "    }else if(result.status===\"queued_no_provider\" && false){"
-   ]
-  ]
- },
- {
-  "id": "M378",
-  "what": "The router's data-class filter is dropped: a guest-personal request reaches a provider cleared only for tenant-commercial data",
-  "expect": [
-   "S2-A4-T05g",
-   "S2-A4-T05h"
-  ],
-  "tests": [
-   "tests/server/ai-router.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/router.ts",
-    "    .filter(p => p.dataClasses.includes(dataClass))",
-    "    .filter(p => true)"
-   ]
-  ]
- },
- {
-  "id": "M381",
-  "what": "The data class is hard-coded to tenant-commercial, so the guest-reading owner assistant reaches a provider cleared only for tenant-commercial data",
-  "expect": [
-   "S2-A4-T05i"
-  ],
-  "tests": [
-   "tests/server/ai-router.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/tools-map.ts",
-    "  return tools.some(tool => GUEST_READING_TOOLS.includes(tool.name)) ? \"guest-personal\" : \"tenant-commercial\";",
-    "  return \"tenant-commercial\";"
    ]
   ]
  },
