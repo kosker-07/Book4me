@@ -857,7 +857,7 @@ function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
 function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | null }, rooms: number, occupancies: RoomOcc[] | null | undefined, digits: number) {
   const per = roomNets(row.occupancy_prices, occupancies);
   if (per === null) throw httpError(409, "OCCUPANCY_NOT_PRICED");
-  return per === undefined ? null : per.map(v => parseMinor(v, digits));
+  return per === undefined ? null : per.map(v => Math.round(v * 10 ** digits));
 }
 
 /** Atomically decrements every night and writes the nightly price snapshot. Throws 409 on any failure. */
@@ -997,7 +997,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** sale.minorUnits);
+    const suppNet = parseMinor(String(supplementPerNight[i] ?? 0), sale.minorUnits);
     const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
