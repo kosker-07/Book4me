@@ -188,25 +188,27 @@ export async function runTenantAssistant(
     model: String(row.model),
     dailyTokenBudget: claim.budget,
   }, tools);
-  const store = scopeStoreToRun(pgRunStore(db), db);
-  let runId: string | null = null;
   // Every tenant run goes through the one paid router so a provider not cleared for its data class is
   // never reached (S2-A4-AC03). The class comes from the tenant tool set, like a platform agent's.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
     dataClass: dataClassForTools(tools),
-    onLateUsage: attempt => runId
-      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
-      : Promise.resolve(),
   });
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
-  // Capture the run id at creation so the route is stored even if the run later fails.
-  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
+  // The scoped store keeps the budget on this run's own claim; the run id comes back with the result
+  // so the route and its escalation trail are stored on the same run, even if the run later fails.
+  const runScoped = async (): Promise<RunResult> => {
+    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  };
+  let result: RunResult | undefined;
   try {
-    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    result = await runScoped();
   } finally {
     // The run's real tokens are committed in ai_runs by now; release the rest so the next run can use it.
     await releaseTenantQuota(db, claim.reservationId).catch(() => {});
-    if (routed) await routed.record(runId).catch(() => {});
+    if (routed) await routed.record(result?.runId ?? null).catch(() => {});
   }
+  // No eligible provider is a queue condition, not a failure: alert the operator once per day, like platform agents.
+  if (result?.status === "queued_no_provider") await raiseNoProviderAlert(db).catch(() => {});
+  return result!;
 }

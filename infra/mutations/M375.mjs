@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/ai/agents/tenant.ts",
-      "    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
-      "    return await runAgent({ store: pgRunStore(db), model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+      "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+      "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
     ]
   ]
 };

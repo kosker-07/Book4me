@@ -2112,8 +2112,8 @@
   "edits": [
    [
     "server/ai/agents/tenant.ts",
-    "    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
-    "    return await runAgent({ store: pgRunStore(db), model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+    "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+    "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
    ]
   ]
  },
@@ -2303,7 +2303,7 @@
   "edits": [
    [
     "server/ai/agents/tenant.ts",
-    "  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {\n    dataClass: dataClassForTools(tools),\n    onLateUsage: attempt => runId\n      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)\n      : Promise.resolve(),\n  });",
+    "  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {\n    dataClass: dataClassForTools(tools),\n  });",
     "  const routed = null;"
    ],
    [
