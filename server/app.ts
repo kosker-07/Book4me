@@ -904,7 +904,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
     const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** digits);
-    const suppSell = nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
+    const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
   }
@@ -919,11 +919,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
             const suppForRoom = i === 0 ? suppSell : 0;
             return [i + 1, { ...night, netMinor: net, sellMinor: base + suppForRoom, rooms: 1 }] as const;
           })
-        : Array.from({ length: rooms }, (_, i) => {
-            const base = saleNightMinor(night.netMinor, priced, night.date);
-            const suppForRoom = i === 0 ? suppSell : 0;
-            return [i + 1, { ...night, netMinor: night.netMinor, sellMinor: base + suppForRoom, rooms: 1 }] as const;
-          }))) {
+        : [[1, { ...night, rooms }] as const])) {
     const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer) : n.netMinor;
     const breakdown = sale.source === "distribution_rule"
       ? priceMarketplaceChain(discountedNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
@@ -992,7 +988,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
     const suppNet = Math.round((supplementPerNight[i] ?? 0) * 10 ** sale.minorUnits);
-    const suppSell = nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
+    const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
   
