@@ -35,18 +35,7 @@ function inWindow(date: string, from: string | null, to: string | null): boolean
   return true;
 }
 
-/** Total savings of one offer across all stay nights, in minor units. */
-function offerSavings(o: SpecialOffer, nightPrices: readonly number[], nights: readonly string[]): number {
-  let total = 0;
-  for (let i = 0; i < nights.length; i++) {
-    const net = nightPrices[i]!;
-    const discounted = applyOfferToNet(net, nights[i]!, o);
-    total += net - discounted;
-  }
-  return total;
-}
-
-/** The eligible offer with the highest actual savings for this room and stay; ties go to the lowest id. Null when none applies. */
+/** The eligible offer with the highest pct for this room and stay; ties go to the lowest id. Null when none applies. Offers never add up. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
                           today: string, nightPrices: number[]): SpecialOffer | null {
   const nights = stayNights(checkIn, checkOut);
@@ -60,8 +49,7 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   });
   const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = offerSavings(o, nightPrices, nights);
-    const b = offerSavings(cur, nightPrices, nights);
+    const a = Number(o.pct), b = Number(cur.pct);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
   return best;
