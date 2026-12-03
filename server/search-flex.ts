@@ -84,6 +84,8 @@ export interface OffersInput {
   /** S1 SPO: offers per hotel, already loaded for this stay's hotels. */
   specialOffers: Map<string, SpecialOffer[]>;
   today: string;
+  /** Flex path: pre-loaded window-wide event supplements (one load for all shifts). Undefined = load per call. */
+  eventSupplements?: EventSupplement[];
 }
 
 /** Rows -> sellable offers. Used by the requested dates and by every flexed date. */
@@ -95,10 +97,11 @@ export async function offersFromRows(
   const { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today } = input;
   const eligibilityOf = new Map<string, ContractEligibility>();
 
-  // S1-352: Load compulsory event supplements for all hotels in this search
+  // S1-352: Load compulsory event supplements for all hotels in this search. When pre-loaded (flex path),
+  // a single window-wide load is reused for every shift; per-night date filtering happens in
+  // calculateNightlySupplements so shifts only see supplements in their own date range.
   const hotelIds = [...new Set(rows.map(r => r.hotel_id))];
-  const eventSupplements = await loadEventSupplements(db, hotelIds, stay.checkIn, stay.checkOut);
-
+  const eventSupplements = input.eventSupplements ?? await loadEventSupplements(db, hotelIds, stay.checkIn, stay.checkOut);
   const offers = rows
     .filter(r => fitsOccupancy(r, stay.roomOccupancies))
     .filter(r => {
@@ -170,6 +173,8 @@ export interface FlexInput {
   /** Lowercased body.location; shifts answer the same filtered question as the requested dates. */
   locationQuery?: string;
   db: { query: PoolClient["query"] };
+  /** Pre-loaded window-wide event supplements (loaded once in the search handler, reused for every shift). */
+  eventSupplements?: EventSupplement[];
 }
 
 /**
@@ -187,7 +192,7 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
     const { rows, rulesFor, specialOffers } = await input.loadShift(checkIn, checkOut);
-    const { offers } = await offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today }, input.db);
+    const { offers } = await offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today, eventSupplements: input.eventSupplements }, input.db);
     const winners = locationWinners(chooseWinners(offers), new Map(rows.map(r => [r.rate_plan_id, r])), input.locationQuery);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
   }));

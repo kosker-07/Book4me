@@ -15,7 +15,7 @@ import { addDays, CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGH
 import { signQuote, verifyQuote } from "./quotes";
 import { searchState } from "./search-state";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
-import { loadEventSupplements, calculateEventSupplementTotal, roomSupplementTotal } from "./event-supplement-pricing";
+import { loadEventSupplements, calculateEventSupplementTotal, roomSupplementTotal, EventSupplement } from "./event-supplement-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -318,6 +318,22 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
   return result.rows as CandidateRow[];
 }
 
+/** LOAD_CANDIDATES_SQL without the HAVING count(*) = nights clause: used once for the whole flex
+ *  window (PERF-FLEX-5). Rows are filtered per-shift date range in the search handler instead of
+ *  issuing one query per shift. Params are (agencyId, checkIn, checkOut, rooms). */
+export const LOAD_CANDIDATES_WIDE_SQL = LOAD_CANDIDATES_SQL.replace(/\s+HAVING count\(\*\) = \$5$/, "");
+
+/** Runs LOAD_CANDIDATES_WIDE_SQL: loads candidates for a wide date range without the all-nights
+ *  HAVING constraint. The caller filters rows per shift date range. */
+export async function loadCandidatesWide(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
+  // Named statement: planned once per connection, reused across shifts.
+  const result = await db.query({
+    name: "b4b_load_candidates_wide", text: LOAD_CANDIDATES_WIDE_SQL,
+    values: [agencyId, checkIn, checkOut, rooms]
+  });
+  return result.rows as CandidateRow[];
+}
+
 /** PERF-FLEX-2 (T1): special offers + nationality rules in ONE named statement, run in parallel with the
  *  candidates query. Pricing looks both up by exact hotel / contract id from the candidate rows.
  *  the flex window still loads its own union. */
@@ -542,9 +558,10 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();
-      // PERF-FLEX-2 (SRCH-3.2-flex-q1): candidates stay one named query per shift, but the rules and
-      // special offers of the whole window are loaded once for the union of contract / hotel ids
-      // instead of per shift (flexDays 3 used to run 6 x 3 queries per search).
+      // PERF-FLEX-5 (S1-215): load candidates once for the whole flex window instead of once per shift.
+      // flexDays 3 previously issued 6 sequential loadCandidates queries per search (60 at 10 concurrency);
+      // this collapses to 1 wide-window query. Rows are filtered per-shift date range in JS below so each
+      // shift sees only nights in its own [checkIn, checkOut) range.
       const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
       const flexToday = todayUtc();
       const shiftIns: string[] = [];
@@ -552,15 +569,24 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         const checkIn = addDays(stay.checkIn, d);
         if (checkIn >= flexToday && checkIn !== stay.checkIn) shiftIns.push(checkIn);
       }
-      // PERF-FLEX-2: use bounded concurrency (2 at a time) to reduce pool checkouts
-      const concurrency = 2;
-      for (let i = 0; i < shiftIns.length; i += concurrency) {
-        const chunk = shiftIns.slice(i, i + concurrency);
-        await Promise.all(chunk.map(async checkIn => {
-          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
-          shiftRowsByCheckIn.set(checkIn, shiftRows);
-          for (const r of shiftRows) { allContractIds.add(r.contract_id); allHotelIds.add(r.hotel_id); }
-        }));
+      if (shiftIns.length && agencyId) {
+        const wideIn = shiftIns[0]!;
+        const wideOut = addDays(shiftIns[shiftIns.length - 1]!, flexNights);
+        const wideRows = await loadCandidatesWide(pool, agencyId, wideIn, wideOut, stay.rooms);
+        for (const r of wideRows) { allContractIds.add(r.contract_id); allHotelIds.add(r.hotel_id); }
+        for (const shiftIn of shiftIns) {
+          const shiftOut = addDays(shiftIn, flexNights);
+          const shiftDates = new Set<string>();
+          for (let d = shiftIn; d !== shiftOut; d = addDays(d, 1)) shiftDates.add(d);
+          const shiftRows: CandidateRow[] = [];
+          for (const r of wideRows) {
+            const shiftNights = r.nights.filter((n) => shiftDates.has(n.date));
+            if (shiftNights.length === shiftDates.size) {
+              shiftRows.push({ ...r, nights: shiftNights });
+            }
+          }
+          shiftRowsByCheckIn.set(shiftIn, shiftRows);
+        }
       }
       timings.flex = performance.now() - flexStart;
     }
@@ -610,6 +636,17 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (flexDays > 0) {
       const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
       const flexToday = todayUtc();
+      // PERF-FLEX-4 (S1-215): load compulsory event supplements once for the whole flex window instead of
+      // once per shift. flexDays 3 otherwise issues 6 x loadEventSupplements queries in parallel (60 at
+      // 10-search concurrency), which queues on the connection pool and inflates p95 past the 1500ms budget.
+      const shiftDates = Array.from(shiftRowsByCheckIn.keys()).sort();
+      let flexEventSupplements: EventSupplement[] = [];
+      if (shiftDates.length) {
+        const flexHotelIds = [...new Set([...shiftRowsByCheckIn.values()].flatMap(rows => rows.map(r => r.hotel_id)))];
+        const flexWindowIn = shiftDates[0]!;
+        const flexWindowOut = addDays(shiftDates[shiftDates.length - 1]!, flexNights);
+        flexEventSupplements = await loadEventSupplements(pool, flexHotelIds, flexWindowIn, flexWindowOut);
+      }
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: flexNights,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
@@ -620,7 +657,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           rulesFor: spares.rules,
           specialOffers: spares.offers
         }),
-        db: pool
+        db: pool,
+        eventSupplements: flexEventSupplements
       });
     }
     const serializationStart = performance.now();
