@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
-import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor, type SpecialOfferEcho } from "./pricing";
+import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
@@ -636,7 +636,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const signStart = performance.now();
       const quoteId = signQuote({
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
-          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: quoteOfferId(w.specialOffer)! } : {}),
+          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id } : {}),
           totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
@@ -736,8 +736,8 @@ interface Sale {
   markup: Markup; currency: string; minorUnits: number; hotelId: string; roomId: string; maxAdults: number; maxChildren: number;
   contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
-  /** S1 SPO: the offer(s) pricing this sale's nights, resolved per stay. */
-  specialOffer?: SpecialOffer[] | null;
+  /** S1 SPO: the offer pricing this sale's nights, resolved per stay. */
+  specialOffer?: SpecialOffer | null;
 }
 
 /** All offers of these hotels in one query, keyed by hotel id. */
@@ -938,14 +938,9 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   }, 0);
 }
 
-/** Offer id(s) signed into the quote: one id, or the sorted, comma-joined ids of stacked combinable offers,
- *  so the booking/draft-submit re-check (same sorted join) can never mismatch a stacked price. */
-const quoteOfferId = (offer: SpecialOfferEcho | SpecialOfferEcho[] | null | undefined): string | null =>
-  offer ? (Array.isArray(offer) ? offer.map(o => o.id).sort().join(",") : offer.id) : null;
-
 async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, ratePlanId: string, nationalities: string[],
                              eligibility: ContractEligibility, totalMinor: number, fx: FrozenFx, paymentAmountMinor: number,
-                             offer?: SpecialOffer[] | null) {
+                             offer?: SpecialOffer | null) {
   await client.query(
     `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id, nationalities,
         eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
@@ -956,7 +951,7 @@ async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, 
      JSON.stringify(eligibility.matches), sale.currency, sale.minorUnits, formatMinor(totalMinor, sale.minorUnits),
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
-     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer ? offer.map(o => o.id).sort().join(",") : null, offer?.[0]?.pct != null ? String(offer[0].pct) : null]);
+     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer?.pct != null ? String(offer?.pct) : null]);
 }
 
 /** The credit line a new booking would cross, and who decides it. A sub-agency's own limit belongs to its DMC;
@@ -1078,9 +1073,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
         return parseMinor(p, sale.minorUnits);
       });
       const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut, nightPrices);
-      const offerIds = offer ? offer.map(o => o.id).sort().join(",") : null;
-      if (offerIds !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       sale.specialOffer = offer;
+      if ((offer?.id ?? null) !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
       const fx = await revalidateFx(client, q.currency, q.fxRateId, q.paymentCurrency, q.paymentFxRateId);
@@ -1182,8 +1176,8 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
       for (const r of allPrices) priceByDate.set(r.date, r.price);
       const nightPrices = allDates.map(d => parseMinor(priceByDate.get(d)!, sale.minorUnits));
       const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out, nightPrices);
-      const offerIds = offer ? offer.map(o => o.id).sort().join(",") : null;
-      if (offerIds !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
+      sale.specialOffer = offer;
+      if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'draft','pending',$2,'Submitted by sub-agency')",
         [bookingId, req.auth!.sub]);

@@ -46,10 +46,9 @@ function offerSavings(o: SpecialOffer, nightPrices: readonly number[], nights: r
   return total;
 }
 
-/** The eligible offer(s) with the highest actual savings at the room's net prices; ties go to the lowest id.
- *  Non-combinable offers compete one-at-a-time; combinable offers are stacked together. Null when none applies. */
+/** The eligible offer with the highest actual savings for this room and stay; ties go to the lowest id. Null when none applies. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
-                          today: string, nightPrices: number[]): SpecialOffer[] | null {
+                          today: string, nightPrices: number[]): SpecialOffer | null {
   const nights = stayNights(checkIn, checkOut);
   const eligible = offers.filter(o => {
     if (o.active === false) return false;
@@ -59,35 +58,17 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     if (nights.length < Number(o.minNights ?? 1)) return false;
     return nights.some(n => inWindow(n, o.stayFrom, o.stayTo));
   });
-  if (!eligible.length) return null;
-
-  const nonComb = eligible.filter(o => !o.combinable);
-  const comb = eligible.filter(o => o.combinable);
-
-  const bestNonComb = nonComb.reduce<SpecialOffer | null>((cur, o) => {
+  const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct), b = Number(cur.pct);
+    const a = offerSavings(o, nightPrices, nights);
+    const b = offerSavings(cur, nightPrices, nights);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
-
-  let winner: SpecialOffer | null = bestNonComb;
-  let winnerSavings = winner ? offerSavings(winner, nightPrices, nights) : 0;
-  for (const o of nonComb) {
-    const s = offerSavings(o, nightPrices, nights);
-    if (s > winnerSavings || (s === winnerSavings && o.id < (winner?.id ?? ""))) { winner = o; winnerSavings = s; }
-  }
-  const bestNonCombSavings = winnerSavings;
-
-  let combSavings = 0;
-  for (const o of comb) combSavings += offerSavings(o, nightPrices, nights);
-
-  if (comb.length > 0 && combSavings > 0 && combSavings >= bestNonCombSavings) return comb;
-  if (winner) return [winner];
-  return null;
+  return best;
 }
 
 /** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net. */
-function applyOfferToOne(netMinor: number, date: string, offer: SpecialOffer): number {
+export function applyOfferToNet(netMinor: number, date: string, offer: Pick<SpecialOffer, "pct" | "amount" | "stayFrom" | "stayTo">): number {
   if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;
   const pct = Number(offer.pct ?? 0);
   if (Number.isFinite(pct) && pct > 0) {
@@ -98,13 +79,4 @@ function applyOfferToOne(netMinor: number, date: string, offer: SpecialOffer): n
     return Math.max(0, netMinor - amount);
   }
   return netMinor;
-}
-
-/** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net.
- *  Accepts a single offer or an array (combinable offers applied sequentially). */
-export function applyOfferToNet(netMinor: number, date: string, offers: SpecialOffer[] | SpecialOffer): number {
-  const list = Array.isArray(offers) ? offers : [offers];
-  let result = netMinor;
-  for (const offer of list) result = applyOfferToOne(result, date, offer);
-  return result;
 }

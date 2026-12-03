@@ -64,13 +64,9 @@ export interface Candidate {
   markup: Markup;
   platformFeePercent?: string | number;
   nights: CandidateNight[];
-  /** S1 SPO: the offer(s) already applied to `nights`' nets; echoed to the buyer and signed into the quote.
-   *  One object for a single offer, the array when several combinable offers stack. */
-  specialOffer?: SpecialOfferEcho | SpecialOfferEcho[] | null;
+  /** S1 SPO: the offer already applied to `nights`' nets; echoed to the buyer and signed into the quote. */
+  specialOffer?: { id: string; type: string; pct?: number | null; amount?: number | null } | null;
 }
-
-/** One offer as echoed to the buyer and signed into the quote. */
-export type SpecialOfferEcho = { id: string; type: string; pct?: number | null; amount?: number | null };
 
 export interface PricedOffer extends Candidate {
   equivalenceKey: string;
