@@ -89,6 +89,37 @@ app.use((_req, res, next) => {
 });
 app.use(requestContext);
 app.use(trackSupportRequest);
+
+// S1-064: while a DMC is suspended, every request on one of its tenant hosts (acme.bed4book.com and the
+// www alias) gets the suspended page instead of the panel. Probes stay reachable for the load balancer.
+const SUSPENDED_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account suspended</title><style>
+body{font-family:Arial,sans-serif;background:#0b0d12;color:#f6f6f8;display:grid;place-items:center;min-height:90vh;margin:0}
+.box{max-width:34rem;text-align:center}
+</style><body>
+<div class="box"><h1>Account suspended</h1><p>This BED4BOOK account is suspended. Please contact the platform operator.</p></div></body>`;
+const tenantLabel = (hostname: string) => {
+  const host = hostname.toLowerCase().split(":")[0]!;
+  if (!host.endsWith(".bed4book.com")) return null;
+  const label = host.slice(0, -".bed4book.com".length);
+  const sub = label.startsWith("www.") ? label.slice(4) : label;
+  return sub && !sub.includes(".") ? sub : null;
+};
+app.use(async (req, res, next) => {
+  try {
+    const subdomain = tenantLabel(String(req.headers.host || ""));
+    if (!subdomain || req.path === "/health" || req.path === "/ready") return next();
+    // S1-046: a child agency's host is closed by its parent DMC's suspension, not only by its own flag.
+    const row = (await pool.query(
+      `SELECT a.active, p.active AS parent_active
+         FROM dmc_onboarding o JOIN agencies a ON a.id = o.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id
+        WHERE o.subdomain = $1`, [subdomain])).rows[0];
+    if (!row || (row.active && row.parent_active !== false)) return next();
+    res.setHeader("Retry-After", "3600");
+    res.status(503).type("html").send(SUSPENDED_PAGE);
+  } catch (error) { next(error); }
+});
 // Webhook signatures are computed over the exact raw bytes, so keep them for /api/webhooks/ only.
 app.use(express.json({ limit: "1mb", verify: (req: any, _res, buf) => { if (String(req.url).startsWith("/api/webhooks/")) req.rawBody = buf; } }));
 
@@ -149,14 +180,20 @@ app.post("/api/auth/login", async (req, res, next) => {
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
       `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change,
-              a.active AS agency_active, p.active AS parent_agency_active
+              a.active AS agency_active, a.suspended_at AS agency_suspended_at, p.active AS parent_agency_active
          FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
          LEFT JOIN agencies p ON p.id = a.parent_agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
     // A sub-agency user is gated by its own agency and by its parent DMC (S1-046: a suspended DMC locks out its children).
+    // Only an explicit suspend flag answers SUSPENDED on the user's own agency; a plain deactivation stays a generic
+    // credential failure (D2). A child of an inactive parent is SUSPENDED, because the parent gate is read-side only (S1-044 G4).
+    const suspended = !!user && passwordOk && user.active && !!user.agency_id
+      && (user.agency_suspended_at != null || user.parent_agency_active === false);
     const allowed = !!user && passwordOk && user.active
       && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
+    // S1-046: a suspended DMC says so. The password was correct, so this reveals the account state, not a secret.
+    if (suspended) return res.status(403).json({ error: "SUSPENDED" });
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
     if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {

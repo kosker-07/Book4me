@@ -70,7 +70,8 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
     return { status: 403, error: "CSRF_CHECK_FAILED" };
   const result = await pool.query(
     `SELECT u.id, u.role, u.agency_id, u.active, u.token_version, u.force_password_change,
-            a.active AS agency_active, a.type AS agency_type, o.panel_open AS onboarding_panel_open,
+            a.active AS agency_active, a.type AS agency_type, a.suspended_at AS agency_suspended_at,
+            o.panel_open AS onboarding_panel_open,
             p.active AS parent_agency_active, po.panel_open AS parent_panel_open,
             ctr.in_term AS contract_in_term
        FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
@@ -81,6 +82,17 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
                             FROM dmc_contracts c WHERE c.agency_id = u.agency_id) ctr ON true
       WHERE u.id = $1`, [claims.sub]);
   const user = result.rows[0];
+  // A suspended DMC answers SUSPENDED before the token check: the suspend route bumps token_version, and
+  // the user must learn why the session ended (S1-046). Only the explicit suspend flag on the user's own
+  // agency says SUSPENDED; a plain deactivation stays a generic revocation (D2). A child of a suspended
+  // parent is gated by the parent's active flag (S1-044 G4), since that gate is read-side only.
+  if (user && user.active && user.role === claims.role && user.agency_id === claims.agencyId
+      && ((user.agency_id && user.agency_suspended_at != null)
+        || (user.agency_type === "sub" && user.parent_agency_active === false))
+      && !SESSION_EXIT_REACHABLE.test(req.path)) {
+    if (!bearer) clearSessionCookie(req, res);
+    return { status: 403, error: "SUSPENDED" };
+  }
   if (!user || !user.active || user.role !== claims.role || user.agency_id !== claims.agencyId
       || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {
     if (!bearer) clearSessionCookie(req, res);
@@ -121,7 +133,7 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     // logout stay reachable, exactly as for a closed own panel.
     const gateExempt = !req.auth!.agencyId || req.auth!.role === "system_admin"
       || req.path.startsWith("/api/operator/") || req.path === "/api/auth/change-password" || req.path === "/api/auth/logout";
-    if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "PARENT_SUSPENDED" });
+    if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "SUSPENDED" });
     // S1-044 / G3: once a DMC has a contract, today must fall inside one of its windows. The window wins
     // over the version, so an expired v1 does not close a DMC whose v2 covers today (or vice versa).
     const ownOnboarding = !!req.auth!.agencyId
@@ -153,6 +165,10 @@ export const uuidParam = (req: Request, notFound = "NOT_FOUND") => {
   if (!UUID_RE.test(id)) throw httpError(404, notFound);
   return id;
 };
+
+// S1-046: a suspended session must still be able to sign out or change its password, exactly as a
+// closed-panel session can. These two paths fall through to the authenticate() exemptions.
+const SESSION_EXIT_REACHABLE = /^\/api\/auth\/(logout|change-password)$/;
 
 export interface AuditDetail { targetAgencyId?: string | null; before?: unknown; after?: unknown }
 

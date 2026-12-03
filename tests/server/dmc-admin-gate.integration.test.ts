@@ -230,17 +230,17 @@ test("S1-046c suspending a DMC revokes the sessions of its own and its child use
   assert.equal((await req(`/api/admin/agencies/${agencyId}/suspend`, backOffice, "POST", { reason: "fraud review" })).status, 200);
 
   const stale = await hotels(child.token);
-  assert.equal(stale.status, 401);
-  assert.equal(stale.body.error, "SESSION_REVOKED");
+  assert.equal(stale.status, 403);
+  assert.equal(stale.body.error, "SUSPENDED");
   const own = await hotels(masterUser);
-  assert.equal(own.status, 401);
-  assert.equal(own.body.error, "SESSION_REVOKED", "users of the DMC itself are revoked too");
+  assert.equal(own.status, 403);
+  assert.equal(own.body.error, "SUSPENDED", "users of the DMC itself are suspended too");
 
   assert.equal((await db.query("SELECT token_version FROM users WHERE id=$1", [child.userId])).rows[0].token_version, 1);
 
   const blocked = await login(child.email);
-  assert.equal(blocked.status, 401, JSON.stringify(blocked.body));
-  assert.equal(blocked.body.error, "INVALID_CREDENTIALS");
+  assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error, "SUSPENDED");
 
   assert.equal((await req(`/api/admin/agencies/${agencyId}/resume`, backOffice, "POST")).status, 200);
   const back = await login(child.email);

@@ -24,8 +24,11 @@ export async function enqueueMail(db: Db, input: EnqueueInput): Promise<{ id: st
   if (!EMAIL_RE.test(input.to)) throw new Error("INVALID_RECIPIENT");
   let status: "queued" | "failed" = "queued", error: string | null = null;
   if (input.tenantId) {
+    // S1-046: a suspended DMC sends nothing. The row is kept as failed so the caller and the operator can see why.
+    const tenant = (await db.query("SELECT active FROM agencies WHERE id = $1", [input.tenantId])).rows[0];
     const s = (await db.query("SELECT 1 FROM tenant_mail_settings WHERE tenant_id = $1 AND active AND verified_domain IS NOT NULL", [input.tenantId])).rows[0];
-    if (!s) { status = "failed"; error = "MAIL_NOT_CONFIGURED"; }
+    if (tenant && !tenant.active) { status = "failed"; error = "TENANT_SUSPENDED"; }
+    else if (!s) { status = "failed"; error = "MAIL_NOT_CONFIGURED"; }
   }
   const fn = input.tenantId ? null : (input.functionName ?? "noreply");
   const inserted = (await db.query(
@@ -61,7 +64,9 @@ export async function processOutbox(deps: Deps, limit = 20): Promise<{ sent: num
   const due = "(status = 'queued' AND next_attempt_at <= $1) OR (status = 'sending' AND claimed_at < $1::timestamptz - interval '15 minutes')";
   const claimed = (await deps.db.query(
     `UPDATE email_outbox SET status = 'sending', claimed_at = $1, attempts = attempts + 1
-      WHERE id IN (SELECT id FROM email_outbox WHERE ${due} ORDER BY next_attempt_at LIMIT $2) AND (${due}) RETURNING *`, [now, limit])).rows;
+      WHERE id IN (SELECT id FROM email_outbox WHERE (${due})
+                     AND (tenant_id IS NULL OR EXISTS (SELECT 1 FROM agencies a WHERE a.id = tenant_id AND a.active))
+                   ORDER BY next_attempt_at LIMIT $2) AND (${due}) RETURNING *`, [now, limit])).rows;
   const result = { sent: 0, retried: 0, failed: 0 };
   for (const row of claimed) {
     try {

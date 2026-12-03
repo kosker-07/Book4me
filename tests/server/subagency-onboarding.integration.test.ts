@@ -264,11 +264,12 @@ test("S1-047a5 suspending the parent revokes the child session and resume does n
   assert.equal(suspended.status, 200, JSON.stringify(suspended.body));
 
   const revoked = await req("/api/agency/bookings", token);
-  assert.equal(revoked.status, 401);
-  assert.deepEqual(revoked.body, { error: "SESSION_REVOKED" });
+  assert.equal(revoked.status, 403);
+  assert.deepEqual(revoked.body, { error: "SUSPENDED" });
 
   const login = await req("/api/auth/login", "", "POST", { email: subEmail, password: SUB_PASSWORD });
-  assert.equal(login.status, 401);
+  assert.equal(login.status, 403);
+  assert.deepEqual(login.body, { error: "SUSPENDED" });
 
   const resumed = await req("/api/admin/agencies/" + parentId + "/resume", adminToken, "POST");
   assert.equal(resumed.status, 200);
