@@ -104,7 +104,7 @@ beforeEach(async () => {
   tSub = issueSession({ sub: us, role: "sub_agency", agencyId: subA, ver: 0 }, process.env.SESSION_SECRET!);
 });
 
-test("S1-431a exactly five findings: 2/0 room + capacity conflict + Contract rate board + zeroed plan + sourceless", { skip }, async () => {
+test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed plan + sourceless", { skip }, async () => {
   const { contractId } = await buildWorld({
     maxAdults: 2, maxChildren: 0, boardName: "Contract rate", price: 0, allotment: 0,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
@@ -112,8 +112,9 @@ test("S1-431a exactly five findings: 2/0 room + capacity conflict + Contract rat
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
   const types = findingTypes(res.body);
-  assert.equal(types.length, 5, "expected 5 findings, got " + types.join(",") + " " + JSON.stringify(res.body));
-  assert.ok(types.includes("default_capacity") && types.includes("capacity_conflict") && types.includes("unknown_board") && types.includes("no_source") && types.includes("zero_or_missing_price"), types.join(","));
+  assert.equal(types.length, 4, "expected 4 findings, got " + types.join(",") + " " + JSON.stringify(res.body));
+  assert.ok(!types.includes("capacity_conflict"), "capacity_conflict must not fire from defaults alone (#1590): " + types.join(","));
+  assert.ok(types.includes("default_capacity") && types.includes("unknown_board") && types.includes("no_source") && types.includes("zero_or_missing_price"), types.join(","));
 });
 
 test("S1-431g zero price is zero_or_missing_price", { skip }, async () => {
@@ -141,11 +142,21 @@ test("S1-431i expired offer still on sale after contract period", { skip }, asyn
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "expired on-sale offer missing: " + findingTypes(res.body));
 });
 
-test("S1-431j default-capacity room also reports capacity_conflict", { skip }, async () => {
+test("S1-431k expired finding only for offers still on sale", { skip }, async () => {
+  const { contractId, planId } = await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+  await pool.query("UPDATE rate_plans SET active = false WHERE id = $1", [planId]);
+  await pool.query(`INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment) VALUES($1,'2026-01-05',100,3)`, [planId]);
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.equal(res.status, 200, JSON.stringify(res));
+  assert.ok(!findingTypes(res.body).includes("expired_offer_on_sale"), "inactive offer must not be expired-on-sale: " + findingTypes(res.body));
+});
+
+test("S1-431j default-capacity room reports default_capacity but no capacity_conflict", { skip }, async () => {
   const { contractId } = await buildWorld({ maxAdults: 2, maxChildren: 0, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   const types = findingTypes(res.body);
-  assert.ok(types.includes("default_capacity") && types.includes("capacity_conflict"), "capacity_conflict must accompany default_capacity: " + types.join(","));
+  assert.ok(types.includes("default_capacity"), "default_capacity missing: " + types.join(","));
+  assert.ok(!types.includes("capacity_conflict"), "capacity_conflict must not fire from defaults alone: " + types.join(","));
 });
 
 test("S1-431b healthy contract yields no findings", { skip }, async () => {

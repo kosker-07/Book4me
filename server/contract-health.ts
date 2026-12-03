@@ -26,7 +26,7 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
   if (!contract) return { findings };
 
   const plans = (await database.query(
-    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.import_meta, r.id AS room_id, r.max_adults, r.max_children
+    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.active, rp.import_meta, r.id AS room_id, r.max_adults, r.max_children
        FROM contract_rate_plans crp
        JOIN rate_plans rp ON rp.id = crp.rate_plan_id
        JOIN rooms r ON r.id = rp.room_id
@@ -51,8 +51,6 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
     if ((rp.max_adults ?? 0) === DEFAULT_CAPACITY.adults && (rp.max_children ?? 0) === DEFAULT_CAPACITY.children) {
       findings.push({ type: "default_capacity", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
         detail: `oda kapasitesi varsayılan ${DEFAULT_CAPACITY.adults}/${DEFAULT_CAPACITY.children}` });
-      findings.push({ type: "capacity_conflict", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-        detail: `kapasite listelenen kombinasyonlarla çakışıyor (varsayılan ${DEFAULT_CAPACITY.adults}/${DEFAULT_CAPACITY.children})` });
     }
 
     if (hasPeriod) {
@@ -67,10 +65,13 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
       }
 
       for (const n of nights) {
-        const price = num(n.price), allotment = num(n.allotment);
-        if (price === 0) {
+        const price = n.price === null ? null : num(n.price), allotment = num(n.allotment);
+        if (price === null) {
           findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-            stayDate: n.stay_date as string, detail: `fiyat 0,00 veya eksik (${n.stay_date})` });
+            stayDate: n.stay_date as string, detail: `fiyat eksik (${n.stay_date})` });
+        } else if (price === 0) {
+          findings.push({ type: "zero_or_missing_price", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: n.stay_date as string, detail: `fiyat 0,00 (${n.stay_date})` });
         } else if (allotment === 0) {
           findings.push({ type: "price_without_allotment", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
             stayDate: n.stay_date as string, detail: `fiyat var ama kontenjan 0 (${n.stay_date})` });
@@ -81,14 +82,16 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
         }
       }
 
-      const expired = (await database.query(
-        `SELECT stay_date, price, allotment FROM inventory_daily
-          WHERE rate_plan_id = $1 AND stay_date > $2 AND (price > 0 OR allotment > 0)
-          ORDER BY stay_date`,
-        [rp.rate_plan_id, vt])).rows;
-      for (const e of expired) {
-        findings.push({ type: "expired_offer_on_sale", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
-          stayDate: e.stay_date as string, detail: `süresi geçmiş ama satışta görünen teklif (${e.stay_date})` });
+      if (rp.active) {
+        const expired = (await database.query(
+          `SELECT stay_date, price, allotment FROM inventory_daily
+            WHERE rate_plan_id = $1 AND stay_date > $2 AND (price > 0 OR allotment > 0)
+            ORDER BY stay_date`,
+          [rp.rate_plan_id, vt])).rows;
+        for (const e of expired) {
+          findings.push({ type: "expired_offer_on_sale", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
+            stayDate: e.stay_date as string, detail: `süresi geçmiş ama satışta görünen teklif (${e.stay_date})` });
+        }
       }
     }
   }
