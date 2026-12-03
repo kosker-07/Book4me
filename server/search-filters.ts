@@ -105,7 +105,7 @@ export function offerFilters(input: { board: unknown; category: unknown; ameniti
   };
 }
 
-type FacetEntry = OfferFilters & { boardLabel: string | null; totalMinor: number; digits: number; eurPerUnit: string };
+type FacetEntry = OfferFilters & { hotelKey: string; boardLabel: string | null; totalMinor: number; digits: number; eurPerUnit: string };
 export type SearchFacets = {
   resultCount: number;
   price: { min: string; max: string; currency: "EUR" } | null;
@@ -119,44 +119,59 @@ export type SearchFacets = {
   brand: { value: string; count: number }[];
 };
 
-/** Counts over the whole result set so the panel can hide empty filters and show true totals. */
+/** Adds one hotel to a value bucket: a hotel counts once per facet value even with several room options. */
+function bump<K>(bucket: Map<K, Set<string>>, key: K, hotelKey: string) {
+  const hotels = bucket.get(key) ?? new Set<string>();
+  hotels.add(hotelKey);
+  bucket.set(key, hotels);
+}
+
+/** Counts over the whole result set. S1.32 §5/S1-357: facet counts are HOTELS, not room options. */
 export function searchFacets(entries: FacetEntry[]): SearchFacets {
-  const boards = new Map<string, { code: string | null; label: string; count: number }>();
-  const stars = new Map<number, number>();
-  const amenities = new Map<string, number>();
-  const propertyTypes = new Map<string, number>();
-  const brands = new Map<string, number>();
-  const free = { yes: 0, no: 0, unknown: 0 };
-  const prepay = { yes: 0, no: 0, unknown: 0 };
-  let starUnknown = 0;
-  const amounts: number[] = [];
+  const boards = new Map<string, { code: string | null; label: string; hotels: Set<string> }>();
+  const stars = new Map<number, Set<string>>();
+  const amenities = new Map<string, Set<string>>();
+  const propertyTypes = new Map<string, Set<string>>();
+  const brands = new Map<string, Set<string>>();
+  const freeYes = new Set<string>(), freeNo = new Set<string>(), freeUnknown = new Set<string>();
+  const prepayYes = new Set<string>(), prepayNo = new Set<string>(), prepayUnknown = new Set<string>();
+  const starUnknown = new Set<string>();
+  const hotelKeys = new Set<string>();
+  const hotelMin = new Map<string, number>();
   for (const e of entries) {
+    hotelKeys.add(e.hotelKey);
     const key = e.boardCode ?? (e.boardLabel ? norm(e.boardLabel) : null);
     if (key) {
-      const bucket = boards.get(key) ?? { code: e.boardCode, label: e.boardLabel ?? e.boardCode ?? key, count: 0 };
-      bucket.count++;
+      const bucket = boards.get(key) ?? { code: e.boardCode, label: e.boardLabel ?? e.boardCode ?? key, hotels: new Set<string>() };
+      bucket.hotels.add(e.hotelKey);
       boards.set(key, bucket);
     }
-    if (e.star === null) starUnknown++; else stars.set(e.star, (stars.get(e.star) ?? 0) + 1);
-    for (const key of e.amenities ?? []) amenities.set(key, (amenities.get(key) ?? 0) + 1);
-    if (e.freeCancellation === null) free.unknown++; else if (e.freeCancellation) free.yes++; else free.no++;
-    if (e.prepaymentRequired === null) prepay.unknown++; else if (e.prepaymentRequired) prepay.yes++; else prepay.no++;
-    if (e.propertyType) propertyTypes.set(e.propertyType, (propertyTypes.get(e.propertyType) ?? 0) + 1);
-    if (e.brand) brands.set(e.brand, (brands.get(e.brand) ?? 0) + 1);
-    amounts.push(convertMinor(e.totalMinor, e.digits, e.eurPerUnit, 2, 1));
+    if (e.star === null) starUnknown.add(e.hotelKey); else bump(stars, e.star, e.hotelKey);
+    for (const key of e.amenities ?? []) bump(amenities, key, e.hotelKey);
+    if (e.freeCancellation === null) freeUnknown.add(e.hotelKey); else (e.freeCancellation ? freeYes : freeNo).add(e.hotelKey);
+    if (e.prepaymentRequired === null) prepayUnknown.add(e.hotelKey); else (e.prepaymentRequired ? prepayYes : prepayNo).add(e.hotelKey);
+    if (e.propertyType) bump(propertyTypes, e.propertyType, e.hotelKey);
+    if (e.brand) bump(brands, e.brand, e.hotelKey);
+    const eur = convertMinor(e.totalMinor, e.digits, e.eurPerUnit, 2, 1);
+    const current = hotelMin.get(e.hotelKey);
+    if (current === undefined || eur < current) hotelMin.set(e.hotelKey, eur);
   }
   const boardList = [...boards.values()]
+    .map(b => ({ code: b.code, label: b.label, count: b.hotels.size }))
     .sort((a, b) => b.count - a.count || (a.code ?? "~").localeCompare(b.code ?? "~") || a.label.localeCompare(b.label));
-  const byValue = (m: Map<string, number>) => [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([value, n]) => ({ value, count: n }));
+  const byValue = (m: Map<string, Set<string>>) => [...m.entries()]
+    .map(([value, hotels]) => ({ value, count: hotels.size }))
+    .sort((a, b) => a.value.localeCompare(b.value));
+  const amounts = [...hotelMin.values()];
   return {
-    resultCount: entries.length,
+    resultCount: hotelKeys.size,
     price: amounts.length ? { min: formatMinor(Math.min(...amounts), 2), max: formatMinor(Math.max(...amounts), 2), currency: "EUR" } : null,
     board: boardList,
-    star: [...stars.entries()].sort((a, b) => b[0] - a[0]).map(([value, n]) => ({ value, count: n })),
-    starUnknown,
+    star: [...stars.entries()].sort((a, b) => b[0] - a[0]).map(([value, hotels]) => ({ value, count: hotels.size })),
+    starUnknown: starUnknown.size,
     amenities: byValue(amenities).map(({ value, count }) => ({ key: value, count })),
-    freeCancellation: free,
-    prepayment: prepay,
+    freeCancellation: { yes: freeYes.size, no: freeNo.size, unknown: freeUnknown.size },
+    prepayment: { yes: prepayYes.size, no: prepayNo.size, unknown: prepayUnknown.size },
     propertyType: byValue(propertyTypes),
     brand: byValue(brands)
   };

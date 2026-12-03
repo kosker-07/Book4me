@@ -17,6 +17,7 @@ import { searchState } from "./search-state";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
+import { firstImage, groupHotels, type HotelOptionInput } from "./search-group";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
@@ -273,7 +274,7 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
 export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
-            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
+            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities, h.images AS hotel_images,
             s.markup_type, s.markup_value::text AS markup_value, s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
               coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
@@ -624,11 +625,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const serializationStart = performance.now();
     let signingMs = 0;
     const shown: ShownPrice[] = [];
-    const results = filteredWinners.slice(start, start + limit).map(w => {
+    const serializeWinner = (w: (typeof filteredWinners)[number], recordShown: boolean) => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
       const pay = payment ?? { code: w.currency, minorUnits: digits };
       const payFx = fx.get(pay.code)!;
-      shown.push({ minor: w.totalMinor, digits, currency: w.currency, eurPerUnit: contractFx.eurPerUnit });
+      if (recordShown) shown.push({ minor: w.totalMinor, digits, currency: w.currency, eurPerUnit: contractFx.eurPerUnit });
       const paymentAmountMinor = pay.code === w.currency ? w.totalMinor
         : convertMinor(w.totalMinor, digits, contractFx.eurPerUnit, pay.minorUnits, payFx.eurPerUnit);
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
@@ -667,14 +668,57 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
       };
-    });
+    };
+    const results = filteredWinners.slice(start, start + limit).map(w => serializeWinner(w, true));
     timings.signQuote = signingMs;
     timings.json = performance.now() - serializationStart - signingMs;
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
     const supplier = supplierSearch ? await supplierSearch : null;
-    const supplierResults = supplier?.offers
-      .filter(offer => !supplierGate || hotelAllowed(supplierGate.limits, offer.hotelCode))
-      .map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    const supplierShownOffers = supplier?.offers
+      .filter(offer => !supplierGate || hotelAllowed(supplierGate.limits, offer.hotelCode)) ?? [];
+    const supplierResults = supplierShownOffers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities }));
+    // S1.32: the flat winner list is also grouped into one card per hotel group; options stay inside the card.
+    // S1.33: the card image may come from any row of the same hotel group (the winning row can lack content).
+    const imageByGroup = new Map<string, string>();
+    for (const row of rows) {
+      const key = row.hotel_group_key || row.hotel_id;
+      if (imageByGroup.has(key)) continue;
+      const image = firstImage(row.hotel_images);
+      if (image) imageByGroup.set(key, image);
+    }
+    const ownHotelInputs: HotelOptionInput<() => unknown>[] = filteredWinners.map(w => {
+      const row = byRatePlan.get(w.ratePlanId)!;
+      const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
+        cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
+      const groupKey = row.hotel_group_key || row.hotel_id;
+      return {
+        groupKey,
+        hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,
+                 star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
+        image: imageByGroup.get(groupKey) ?? null,
+        roomName: row.room_name, board: row.board_name, boardCode: filters.boardCode,
+        totalMinor: w.totalMinor, digits: row.minor_units, currency: w.currency,
+        eurCents: w.eurCents, offerId: w.ratePlanId, option: () => serializeWinner(w, false)
+      };
+    });
+    const supplierHotelInputs: HotelOptionInput<() => unknown>[] = supplierShownOffers.map((offer, index) => {
+      const filters = offerFilters({ board: offer.board, category: offer.hotel.category, amenities: null,
+        cancellationPolicy: null, paymentTerms: null, checkIn: stay.checkIn });
+      return {
+        groupKey: `supplier:${offer.hotelCode}`,
+        hotel: { id: offer.hotel.code, name: offer.hotel.name, location: offer.hotel.location, category: offer.hotel.category,
+                 star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
+        image: null,
+        roomName: offer.room.name, board: offer.board, boardCode: filters.boardCode,
+        totalMinor: offer.totalMinor, digits: 2, currency: "EUR",
+        eurCents: offer.totalMinor, offerId: offer.rateKey, option: () => supplierResults[index]
+      };
+    });
+    const allHotels = groupHotels<() => unknown>([...ownHotelInputs, ...supplierHotelInputs]);
+    const hotelStart = (page - 1) * limit;
+    const hotels = allHotels.slice(hotelStart, hotelStart + limit)
+      .map(card => ({ ...card, options: card.options.map(serialize => serialize()) }));
+    const hotelPagination = { page, limit, total: allHotels.length, hasMore: hotelStart + limit < allHotels.length };
     // PERF-FLEX-2 (T1): where the time outside the profiled block goes (auth+validation vs facets+json).
     const postStart = performance.now();
     const priceRange = shownPriceRange(shown);
@@ -685,10 +729,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         const row = byRatePlan.get(w.ratePlanId)!;
         return { ...offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
           cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn }),
+          hotelKey: row.hotel_group_key || row.hotel_id,
           boardLabel: row.board_name, totalMinor: w.totalMinor, digits: row.minor_units, eurPerUnit: fx.get(w.currency)!.eurPerUnit };
       }),
-      ...(supplier?.offers ?? []).map(o => ({ ...offerFilters({ board: o.board, category: o.hotel.category, amenities: null,
+      ...supplierShownOffers.map(o => ({ ...offerFilters({ board: o.board, category: o.hotel.category, amenities: null,
           cancellationPolicy: null, paymentTerms: null, checkIn: stay.checkIn }),
+        hotelKey: `supplier:${o.hotelCode}`,
         boardLabel: o.board, totalMinor: o.totalMinor, digits: 2, eurPerUnit: "1" }))
     ]);
     recordQueryLog({
@@ -702,6 +748,10 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       results: [...results, ...supplierResults],
       facets,
       pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },
+      hotels,
+      hotelPagination,
+      hotelCount: allHotels.length,
+      optionCount: filteredWinners.length + supplierShownOffers.length,
       ...(dateOptions ? { dateOptions } : {}),
       ...searchState({ ownCount: filteredWinners.length, supplierAsked, supplier: supplier ? { offers: supplier.offers.length, skipped: supplier.skipped } : null })
     });
