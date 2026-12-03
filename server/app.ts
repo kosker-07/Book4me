@@ -857,7 +857,7 @@ function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
 function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | null }, rooms: number, occupancies: RoomOcc[] | null | undefined, digits: number) {
   const per = roomNets(row.occupancy_prices, occupancies);
   if (per === null) throw httpError(409, "OCCUPANCY_NOT_PRICED");
-  return per === undefined ? null : per.map(v => parseMinor(v, digits));
+  return per === undefined ? null : per.map(v => Math.round(v * 10 ** digits));
 }
 
 /** Atomically decrements every night and writes the nightly price snapshot. Throws 409 on any failure. */
