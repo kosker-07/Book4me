@@ -88,13 +88,10 @@ async function group(code: string, name: string, members: string[]) {
   for (const c of members) await pool.query("INSERT INTO market_group_members(group_id,country_code) VALUES ($1,$2)", [id, c]);
   return id;
 }
-// The synthetic sheets carry no capacity note, so the test supplies it like the import screen does.
-const capacitiesOf = (pre: any) => pre.body.hotels.flatMap((h: any) =>
-  h.rooms.map((r: any) => ({ hotel: h.name, name: r.name, adults: 2, children: 1, infants: 0 })));
 async function importWorkbook(token: string, file: Buffer) {
   const pre = await call("POST", "/api/contracts/import/preview", token, file);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, { ...terms, capacities: capacitiesOf(pre) });
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, terms);
   return { pre, ok };
 }
 async function rulesWithContract() {
@@ -222,8 +219,7 @@ test("Q4-T1b a re-import with a new MARKET replaces the old include rule: one FR
   const second = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
     [first.owner_agency_id, first.uploaded_by, "contract-fr.xlsx", first.file_sha256, JSON.stringify(preview)])).rows[0].id;
-  const capacities = preview.plans.flatMap((p: any) => p.rooms.map((r: any) => ({ hotel: p.name, name: r.name, adults: 2, children: 1, infants: 0 })));
-  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA, { ...terms, capacities });
+  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA, terms);
   assert.equal(again.status, 200, JSON.stringify(again.body));
   const rules = await rulesWithContract();
   assert.equal(rules.length, 1, "the stale DE rule is gone");
