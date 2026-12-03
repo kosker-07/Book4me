@@ -90,7 +90,7 @@ test("S1 SPO i — search shows the discounted sell price and the offer", { skip
   assert.equal(hit.nights[0].price, "99.00");
   assert.equal(hit.nights[1].price, "99.00");
   assert.equal(hit.total, "198.00");
-  assert.deepEqual(hit.specialOffer, [{ id: offerId, type: "early_booking", pct: 10 }]);
+  assert.deepEqual(hit.specialOffer, { id: offerId, type: "early_booking", pct: 10 });
 });
 
 test("S1 SPO j — the booked total equals the quoted total", { skip }, async () => {

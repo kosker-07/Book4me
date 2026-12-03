@@ -114,7 +114,7 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
         ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
       }));
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-      if (offer?.length) candidate.specialOffer = offer.map(o => ({ id: o.id, type: o.type, ...(o.pct != null ? { pct: Number(o.pct) } : {}), ...(o.amount != null ? { amount: Number(o.amount) } : {}) }));
+      if (offer?.length) candidate.specialOffer = { id: offer[0]!.id, type: offer[0]!.type, ...(offer[0]!.pct != null ? { pct: Number(offer[0]!.pct) } : {}), ...(offer[0]!.amount != null ? { amount: Number(offer[0]!.amount) } : {}) };
       return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
     });
   return { offers, eligibilityOf };

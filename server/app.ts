@@ -636,7 +636,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const signStart = performance.now();
       const quoteId = signQuote({
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
-          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer?.length ? { specialOfferId: w.specialOffer.map(o => o.id).sort().join(",") } : {}),
+          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id } : {}),
           totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
@@ -861,7 +861,11 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     [ratePlanId, checkIn, checkOut])).rows;
   const priceByDate = new Map<string, string>();
   for (const r of allPrices) priceByDate.set(r.date, r.price);
-  const nightPrices = allDates.map(d => parseMinor(priceByDate.get(d)!, digits));
+  const nightPrices = allDates.map(d => {
+    const p = priceByDate.get(d);
+    if (p === undefined) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
+    return parseMinor(p, digits);
+  });
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut, nightPrices);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
@@ -1063,7 +1067,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
         [q.ratePlanId, q.checkIn, q.checkOut])).rows;
       const priceByDate = new Map<string, string>();
       for (const r of allPrices) priceByDate.set(r.date, r.price);
-      const nightPrices = allDates.map(d => parseMinor(priceByDate.get(d)!, sale.minorUnits));
+      const nightPrices = allDates.map(d => {
+        const p = priceByDate.get(d);
+        if (p === undefined) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
+        return parseMinor(p, sale.minorUnits);
+      });
       const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut, nightPrices);
       const offerIds = offer ? offer.map(o => o.id).sort().join(",") : null;
       if (offerIds !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });

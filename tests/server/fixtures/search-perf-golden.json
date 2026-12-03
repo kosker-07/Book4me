@@ -68,13 +68,11 @@
         ],
         "total": "252.45",
         "currency": "EUR",
-        "specialOffer": [
-          {
-            "id": "e0000000-0000-4000-8000-000000000001",
-            "type": "discount",
-            "pct": 10
-          }
-        ],
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
         "payment": {
           "currency": "EUR",
           "total": "252.45"
@@ -129,13 +127,11 @@
         ],
         "total": "258.19",
         "currency": "EUR",
-        "specialOffer": [
-          {
-            "id": "e0000000-0000-4000-8000-000000000001",
-            "type": "discount",
-            "pct": 10
-          }
-        ],
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
         "payment": {
           "currency": "EUR",
           "total": "258.19"
@@ -268,13 +264,11 @@
         ],
         "total": "173.25",
         "currency": "EUR",
-        "specialOffer": [
-          {
-            "id": "e0000000-0000-4000-8000-000000000001",
-            "type": "discount",
-            "pct": 10
-          }
-        ],
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
         "payment": {
           "currency": "EUR",
           "total": "173.25"
@@ -325,13 +319,11 @@
         ],
         "total": "177.19",
         "currency": "EUR",
-        "specialOffer": [
-          {
-            "id": "e0000000-0000-4000-8000-000000000001",
-            "type": "discount",
-            "pct": 10
-          }
-        ],
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
         "payment": {
           "currency": "EUR",
           "total": "177.19"
