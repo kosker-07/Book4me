@@ -589,6 +589,26 @@ function readSheet(s: Sheet): ContractHotel | null {
   if (!headers.length) return null;
   const lastRoomRow = headers[headers.length - 1]!;
 
+  // Parse CLOSED_DAYS notes to extract date ranges before creating rooms
+  const closedDateRanges: Array<{ from: string; to: string }> = [];
+  const closedDaysCells = new Set<string>();
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) {
+        // Parse date range from the message, e.g., "10.01.2022-10.02.2022"
+        const dateMatch = /(\d{1,2}[./\-]\d{1,2}[./\-]\d{4})[\s-]+(\d{1,2}[./\-]\d{1,2}[./\-]\d{4})/.exec(v);
+        if (dateMatch && dateMatch[1] && dateMatch[2]) {
+          const from = asDate(dateMatch[1].replace(/\./g, "/")) ?? asDate(dateMatch[1].replace(/\-/g, "/"));
+          const to = asDate(dateMatch[2].replace(/\./g, "/")) ?? asDate(dateMatch[2].replace(/\-/g, "/"));
+          if (from && to) {
+            closedDateRanges.push({ from, to });
+            closedDaysCells.add(a1(c, r));
+          }
+        }
+      }
+    }
+  }
+
   const rooms: ContractRoom[] = [];
   const unread: (GridSource & { value: string })[] = [];
   const questions: (GridSource & { code: string; message: string })[] = [];
@@ -619,25 +639,37 @@ function readSheet(s: Sheet): ContractHotel | null {
       max_text: maxText,
       capacity: parseCapacity(maxText),
       sales_status: /ASK\s*&\s*SALE/i.test(rawName) ? "ask_and_sale" : "open",
-      periods: base.map((p, j) => ({
-        from: p.from, to: p.to, header_cells: [...p.header_cells],
-        extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })),
-        release_days: p.release_days, min_stay: p.min_stay,
-        allotment: null,
-        status: "open" as const,
-        prices: {} as Record<string, GridPrice>,
-      })),
+      periods: base.map((p, j) => {
+        // Check if this period matches any of the closed date ranges
+        let status: "open" | "closed" | "close_out" | "on_request" | "ask_and_sale" = "open";
+        for (const closedRange of closedDateRanges) {
+          if (p.from === closedRange.from && p.to === closedRange.to) {
+            status = "closed";
+            break;
+          }
+        }
+        return {
+          from: p.from, to: p.to, header_cells: [...p.header_cells],
+          extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })),
+          release_days: p.release_days, min_stay: p.min_stay,
+          allotment: null,
+          status,
+          prices: status === "closed" ? {} : {} as Record<string, GridPrice>,
+        };
+      }),
     };
 
     const readPrices = (r: number, slug: string) => {
       for (let j = 0; j < room.periods.length; j++) {
         const p = base[j]!;
         const target = room.periods[j]!;
+        // Skip closed periods (marked from CLOSED_DAYS notes)
+        if (target.status === "closed") continue;
         for (let c = p.startCol; c <= p.endCol; c++) {
           const raw = cell(s, r, c);
           if (!raw) continue;
-          if (isCloseOut(raw)) { target.status = "close_out"; continue; }
-          if (isOnRequest(raw)) { target.status = "on_request"; continue; }
+          if (isCloseOut(raw)) { target.status = "close_out"; target.prices = {}; continue; }
+          if (isOnRequest(raw)) { target.status = "on_request"; target.prices = {}; continue; }
           const n = numberAt(s, r, c);
           if (n === null) {
             if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
@@ -647,6 +679,8 @@ function readSheet(s: Sheet): ContractHotel | null {
             addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`);
             continue;
           }
+          const status = target.status as "open" | "closed" | "close_out" | "on_request" | "ask_and_sale";
+          if (status === "closed" || status === "close_out" || status === "on_request") continue;
           target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
         }
       }
@@ -685,11 +719,14 @@ function readSheet(s: Sheet): ContractHotel | null {
       }
     }
   }
-  // Add CLOSED_DAYS questions for the notes we parsed earlier
+  // Add CLOSED_DAYS questions only for notes that couldn't be parsed (no date range extracted)
   for (const r of ids) {
     for (const [c, v] of s.rows.get(r) ?? []) {
       if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) {
-        addQuestion(a1(c, r), "CLOSED_DAYS", v.slice(0, 200));
+        const cellRef = a1(c, r);
+        if (!closedDaysCells.has(cellRef)) {
+          addQuestion(cellRef, "CLOSED_DAYS", v.slice(0, 200));
+        }
       }
     }
   }
