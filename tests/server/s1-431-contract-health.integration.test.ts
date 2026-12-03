@@ -106,10 +106,11 @@ beforeEach(async () => {
 });
 
 test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed plan + sourceless", async () => {
-  const { contractId } = await buildWorld({
+  const { contractId, planId } = await buildWorld({
     maxAdults: 2, maxChildren: 0, boardName: "Contract rate", price: 0, allotment: 0,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
   });
+  await pool.query("UPDATE rate_plans SET import_meta = NULL WHERE id = $1", [planId]);
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
   const types = findingTypes(res.body);
@@ -130,7 +131,9 @@ test("S1-431h no_source flags sourceless plans but excludes manual edits", async
   const c1 = (await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
   const r1 = await call("GET", "/api/admin/contracts/" + c1 + "/health", tA);
   assert.ok(!findingTypes(r1.body).includes("no_source"), "manual edit must not be no_source: " + findingTypes(r1.body));
-  const c2 = (await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
+  const { contractId: c2id, planId: c2planId } = await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+  await pool.query("UPDATE rate_plans SET import_meta = NULL WHERE id = $1", [c2planId]);
+  const c2 = c2id;
   const r2 = await call("GET", "/api/admin/contracts/" + c2 + "/health", tA);
   assert.ok(findingTypes(r2.body).includes("no_source"), "missing source must be no_source: " + findingTypes(r2.body));
 });
@@ -351,4 +354,10 @@ test("S1-431p sale window starts after contract end but extends past it is expir
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
   assert.ok(findingTypes(res.body).includes("expired_offer_on_sale"), "sale window starting after contract end but extending past it must be expired: " + findingTypes(res.body));
+});
+
+test("S1-431t manual rate plan created via API gets source manual (not no_source)", async () => {
+  const { contractId } = await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
+  const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
+  assert.ok(!findingTypes(res.body).includes("no_source"), "manual API-created plan must not be no_source: " + findingTypes(res.body));
 });
