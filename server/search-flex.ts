@@ -102,6 +102,12 @@ export async function offersFromRows(
   // calculateNightlySupplements so shifts only see supplements in their own date range.
   const hotelIds = [...new Set(rows.map(r => r.hotel_id))];
   const eventSupplements = input.eventSupplements ?? await loadEventSupplements(db, hotelIds, stay.checkIn, stay.checkOut);
+  // Index supplements by hotel once so each row is O(1) instead of filtering the whole list per row.
+  const supplementsByHotel = new Map<string, EventSupplement[]>();
+  for (const s of eventSupplements) {
+    const bucket = supplementsByHotel.get(s.hotelId);
+    if (bucket) bucket.push(s); else supplementsByHotel.set(s.hotelId, [s]);
+  }
   const offers = rows
     .filter(r => fitsOccupancy(r, stay.roomOccupancies))
     .filter(r => {
@@ -118,14 +124,15 @@ export async function offersFromRows(
       
       // S1-352: Calculate compulsory event supplements per night (added to total in priceCandidate, outside the
       // ×rooms multiplier, NOT SPO-discounted — the offer only touches the room net).
-      const suppForHotel = eventSupplements.filter(s => s.hotelId === r.hotel_id);
+      const suppForHotel = supplementsByHotel.get(r.hotel_id) ?? [];
       const occs = stay.roomOccupancies.map(o => ({ adults: o.adults, childAges: o.childAges ?? [] }));
+      const mult = 10 ** r.minor_units;
       const supplementPerNight = calculateNightlySupplements(
         r.nights.map(n => ({ date: n.date, netPrice: n.price })),
         suppForHotel,
         occs,
         r.board_name
-      ).map(s => Math.round(s * 10 ** r.minor_units));
+      ).map(s => Math.round(s * mult));
 
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {
