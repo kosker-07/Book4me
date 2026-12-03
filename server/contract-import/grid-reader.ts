@@ -636,17 +636,19 @@ function readSheet(s: Sheet): ContractHotel | null {
         for (let c = p.startCol; c <= p.endCol; c++) {
           const raw = cell(s, r, c);
           if (!raw) continue;
-          if (isCloseOut(raw)) { target.status = "close_out"; continue; }
-          if (isOnRequest(raw)) { target.status = "on_request"; continue; }
+          if (isCloseOut(raw)) { target.status = "close_out"; target.prices = {}; continue; }
+          if (isOnRequest(raw)) { target.status = "on_request"; target.prices = {}; continue; }
           const n = numberAt(s, r, c);
           if (n === null) {
             if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
             continue;
           }
           if (n === 1000 || n === 2000) {
-            addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`);
+            target.status = "closed";
+            target.prices = {};
             continue;
           }
+          if (target.status === "closed" || target.status === "close_out" || target.status === "on_request") continue;
           target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
         }
       }
