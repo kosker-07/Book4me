@@ -10,7 +10,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { readGridPreview } from "./contract-import/grid-reader";
+import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -35,10 +35,104 @@ function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
     index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, market: p.market, validFrom: p.validFrom, validTo: p.validTo,
     rooms: p.rooms.map(r => ({ name: r.name, nights: r.dates.length, firstNight: r.dates[0], lastNight: r.dates[r.dates.length - 1],
-      minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2) })),
+      minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2),
+      capacity: r.capacity ?? null })),
+    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),
     errors: p.errors, warnings: p.warnings
   }));
 }
+
+// S1.36: a question the reader had to ask is answered by the user at confirm. The answer names the
+// open cell and its value; the value is recorded, so the decision lives with the import.
+type ContractAnswer = { sheet: string; cell: string; value: string; id: string };
+type OpenQuestion = { sheet: string; cell: string; id: string; code?: string; answerType?: string; choices?: string[] };
+/** An answer must arrive in the shape the question asked for (number / date range / ISO currency /
+ *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. A number answers a
+ *  price, an allotment, a capacity or a min stay, so its sign is never taken: 0 is a real value
+ *  (closed days, no allotment), a negative is not. */
+export const validAnswerValue = (type: string | undefined, value: string, choices?: string[]): boolean => {
+  if (type === "number") return /^\d+(?:[.,]\d+)?$/.test(value);
+  if (type === "currency") return /^[A-Z]{3}$/.test(value);
+  if (type === "date_range") {
+    const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);
+    return !!m && m[1]! <= m[2]!;
+  }
+  if (type === "choice") return !choices?.length || choices.includes(value);
+  return true;
+};
+function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): ContractAnswer[] {
+  const raw = body.answers;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw httpError(400, "INVALID_ANSWER");
+  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
+  // Also support sheet+cell format (like /resolve does), but reject ambiguous matches
+  const openById = new Map(open.map((q) => [q.id, q]));
+  const openByCell = new Map<string, OpenQuestion[]>();
+  for (const q of open) {
+    const key = `${q.sheet}!${q.cell}`;
+    const arr = openByCell.get(key) ?? [];
+    arr.push(q);
+    openByCell.set(key, arr);
+  }
+  const seen = new Set<string>();
+  return raw.map((row) => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const id = typeof r.id === "string" ? r.id.trim() : "";
+    const sheet = typeof r.sheet === "string" ? r.sheet.trim() : "";
+    const cell = typeof r.cell === "string" ? r.cell.trim() : "";
+    const value = typeof r.value === "string" ? r.value.trim() : "";
+    let question: OpenQuestion | undefined;
+    if (id) {
+      question = openById.get(id);
+    } else if (sheet && cell) {
+      const candidates = openByCell.get(`${sheet}!${cell}`);
+      if (candidates && candidates.length === 1) {
+        question = candidates[0];
+      } else if (candidates && candidates.length > 1) {
+        // Multiple questions on the same cell - ambiguous, reject
+        throw httpError(400, "INVALID_ANSWER", { id: `${sheet}!${cell}`, reason: "AMBIGUOUS_QUESTION" });
+      }
+    }
+    const matchedId = question?.id;
+    if (!question || (matchedId && seen.has(matchedId)) || !value || value.length > 500) {
+      throw httpError(400, "INVALID_ANSWER");
+    }
+    const type = question.answerType ?? questionAnswerType(question.code ?? "");
+    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id: matchedId, answerType: type });
+    if (matchedId) seen.add(matchedId);
+    return { sheet: question.sheet, cell: question.cell, value, id: question.id };
+  });
+}
+
+// S1.35: the contract's room capacity is written to the room; an unreadable one is asked in the
+// preview and the confirm is refused until the user supplies it. Nothing is written on refusal.
+type CapacityInput = { hotel?: string; name: string; adults: number; children?: number; infants?: number };
+function capacityFromBody(body: Record<string, unknown>): CapacityInput[] {
+  const raw = body.capacities;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw httpError(400, "INVALID_CAPACITY");
+  return raw.map((row) => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const adults = Number(r.adults), children = r.children === undefined ? 0 : Number(r.children), infants = r.infants === undefined ? 0 : Number(r.infants);
+    if (typeof r.name !== "string" || !r.name.trim() || (r.hotel !== undefined && typeof r.hotel !== "string")
+      || !Number.isInteger(adults) || adults < 1 || adults > 14 || !Number.isInteger(children) || children < 0 || children > 10
+      || !Number.isInteger(infants) || infants < 0 || infants > 10) throw httpError(400, "INVALID_CAPACITY");
+    return { hotel: r.hotel as string | undefined, name: r.name.trim(), adults, children, infants };
+  });
+}
+
+// #1580 preview contract: an unread cell or a question keeps the import open until the user
+// answers it on the import itself (PATCH /resolve) or in the confirm body.
+type OpenCount = { unread: number; questions: number };
+const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: { answer?: unknown }[] }): OpenCount => ({
+  unread: (preview.unread ?? []).filter((u) => u.resolution == null).length,
+  questions: (preview.questions ?? []).filter((q) => q.answer == null).length,
+});
+const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
+  importId: imp.id, sha256: imp.file_sha256, status: imp.status,
+  ...imp.preview, open: countOpen(imp.preview),
+});
+const RESOLUTIONS = new Set(["info", "not_loaded"]);
 
 contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
   const owner = await ownerFor(req);
@@ -46,7 +140,24 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
   let grid;
-  try { grid = readGridPreview(file); }
+  let unread: { sheet: string; cell: string; value: string }[] = [];
+  let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
+  try {
+    // S1.36: one reader per layout. The five contract formats and the SEJOUR family that shares
+    // their layout go through the layout-free reader; only a workbook none of those formats matches
+    // keeps the legacy ALLOTMENT grid.
+    grid = readGridPreview(file);
+    if (!grid.hotels.length || isSejourLayout(file)) {
+      const contract = readContract(file);
+      if (contract.hotels.length) {
+        grid = contractToGrid(contract);
+        unread = contract.hotels.flatMap((h) => h.unread);
+        // The grid carries the questions the adapter had to ask; the reader's own list is copied
+        // into it unchanged, so nothing is asked twice.
+        questions = grid.hotels.flatMap((h) => h.questions ?? []);
+      }
+    }
+  }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
   const plans = grid.hotels.map(planHotel);
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
@@ -64,8 +175,57 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   fileName = fileName.slice(0, 200);
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings })])).rows[0].id;
-  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions })])).rows[0].id;
+  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
+    unread, questions, open: { unread: unread.length, questions: questions.length } });
+}));
+
+contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req);
+  const imp = (await pool.query("SELECT id, file_sha256, status, preview FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
+  if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
+  res.json(importShape(imp));
+}));
+
+contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT id, file_sha256, status, preview FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
+  if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
+  if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
+  const preview = imp.preview;
+  const now = new Date().toISOString();
+  const unread: { id?: string; sheet: string; cell: string; resolution?: string | null; resolvedBy?: string; resolvedAt?: string }[] = preview.unread ?? [];
+  const questions: { id?: string; sheet: string; cell: string; code: string; answer?: string | null; answerType?: string; choices?: string[]; answeredBy?: string; answeredAt?: string }[] = preview.questions ?? [];
+  if (b.unread !== undefined) {
+    if (!Array.isArray(b.unread)) throw httpError(400, "INVALID_RESOLUTION");
+    for (const row of b.unread) {
+      const r = (row ?? {}) as Record<string, unknown>;
+      const target = unread.find((u) => (u.id !== undefined && u.id === r.id) || `${u.sheet}!${u.cell}` === r.id);
+      if (!target) throw httpError(400, "INVALID_RESOLUTION", { id: r.id });
+      if (r.resolution !== null && r.resolution !== undefined && !RESOLUTIONS.has(String(r.resolution)))
+        throw httpError(400, "INVALID_RESOLUTION", { id: r.id });
+      target.resolution = r.resolution === undefined ? null : (r.resolution as string | null);
+      target.resolvedBy = req.auth!.sub;
+      target.resolvedAt = now;
+    }
+  }
+  if (b.questions !== undefined) {
+    if (!Array.isArray(b.questions)) throw httpError(400, "INVALID_ANSWER");
+    for (const row of b.questions) {
+      const r = (row ?? {}) as Record<string, unknown>;
+      const target = questions.find((q) => (q.id !== undefined && q.id === r.id) || `${q.sheet}!${q.cell}` === r.id);
+      if (!target) throw httpError(400, "INVALID_ANSWER", { id: r.id });
+      const answer = typeof r.answer === "string" ? r.answer.trim() : "";
+      if (!answer || answer.length > 500) throw httpError(400, "INVALID_ANSWER", { id: r.id });
+      const type = target.answerType ?? questionAnswerType(target.code);
+      if (!validAnswerValue(type, answer, target.choices)) throw httpError(400, "INVALID_ANSWER", { id: r.id, answerType: type });
+      target.answer = answer;
+      target.answeredBy = req.auth!.sub;
+      target.answeredAt = now;
+    }
+  }
+  await pool.query("UPDATE contract_imports SET preview = $2 WHERE id = $1", [id, JSON.stringify(preview)]);
+  res.json(importShape({ ...imp, preview }));
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
@@ -83,13 +243,56 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
+  // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
+  // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
+  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null }[] =
+    (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
+  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[] }[] =
+    (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
+  const answeredAt = new Date().toISOString();
+  const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
+  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
+  const answered = new Set(answers.map((a) => a.id));
+  const openQuestions = questionRows.filter((q) => !answered.has(q.id));
+  if (unreadRows.length || openQuestions.length) {
+    throw httpError(400, "IMPORT_UNRESOLVED", {
+      open: { unread: unreadRows.length, questions: openQuestions.length },
+      unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
+    });
+  }
   const plans: HotelPlan[] = imp.preview.plans;
+  const supplied = capacityFromBody(b);
+  // S1-379e: Apply MISSING_DOUBLE_PRICE answers to the plans before writing inventory
+  const questionsWithAnswers = (imp.preview.questions ?? []).filter((q: any) => q.answer != null && q.code === "MISSING_DOUBLE_PRICE");
+  for (const q of questionsWithAnswers) {
+    const answerValue = Number(q.answer);
+    if (!Number.isFinite(answerValue) || answerValue <= 0) continue;
+    // Find the room in the plans and replace 0 prices with the answered value
+    for (const p of plans) {
+      for (const r of p.rooms) {
+        if (r.name === q.room) {
+          // Replace 0 prices with the answered value (0 is the placeholder for missing dbl)
+          r.prices = r.prices.map((priceStr: string) => {
+            const price = parseFloat(priceStr);
+            return price === 0 ? answerValue.toFixed(2) : priceStr;
+          });
+        }
+      }
+    }
+  }
   let selected: number[] = plans.map((_, i) => i);
   if (b.hotels !== undefined) {
     if (!Array.isArray(b.hotels) || !b.hotels.length || b.hotels.some((i: unknown) => !Number.isInteger(i) || (i as number) < 0 || (i as number) >= plans.length))
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
+  const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
+  const missing: { hotel: string; room: string }[] = [];
+  for (const index of selected) {
+    const p = plans[index]!;
+    for (const r of p.rooms) if (!r.capacity && !capacityFor(p.name, r.name)) missing.push({ hotel: p.name, room: r.name });
+  }
+  if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
@@ -131,9 +334,23 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         nationalityRule = { id: ruleId, ruleType: "include", countryCode, marketGroupId, created: !existing.rowCount };
       }
       let nightsWritten = 0, ratePlans = 0;
+      const capacityKept: string[] = [];
       for (const r of p.rooms) {
+        const capacity = capacityFor(p.name, r.name) ?? r.capacity!;
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
-        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name) VALUES ($1,$2) RETURNING id", [hotel.id, r.name])).rows[0];
+        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, description, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+          [hotel.id, r.name, r.description, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
+        else {
+          // A re-import never overwrites a hand-entered description and never lowers a hand-entered
+          // capacity: capacity is raised only, and a kept higher value is reported back.
+          const kept = (await client.query(
+            `UPDATE rooms SET description = COALESCE(NULLIF(btrim(description), ''), $5),
+               max_adults = GREATEST(max_adults, $2), max_children = GREATEST(max_children, $3), max_infants = GREATEST(max_infants, $4)
+             WHERE id = $1 RETURNING max_adults, max_children, max_infants`,
+            [room.id, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0, r.description])).rows[0];
+          if (kept && (Number(kept.max_adults) > capacity.adults || Number(kept.max_children) > (capacity.children ?? 0)
+            || Number(kept.max_infants) > (capacity.infants ?? 0))) capacityKept.push(r.name);
+        }
         let plan = (await client.query(
           "SELECT p.id FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1", [room.id, contract.id])).rows[0];
         if (!plan) {
@@ -159,9 +376,9 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         nightsWritten += r.dates.length;
       }
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
-        market: p.market, nationalityRule });
+        market: p.market, nationalityRule, capacityKept });
     }
-    const out = { hotels, skipped };
+    const out = { hotels, skipped, answers };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;
