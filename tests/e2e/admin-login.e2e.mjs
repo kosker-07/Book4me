@@ -6,6 +6,7 @@
 import { chromium, devices } from "playwright";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -170,7 +171,8 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
   await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
-  await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
+  const uploaded = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
+  await page.getByTestId("import-file").setInputFiles(uploaded);
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
@@ -178,6 +180,22 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
   assert.equal(await toastText(page), "");
+  const original = page.getByTestId("import-result").locator('a[download]');
+  const href = await original.getAttribute("href");
+  assert.match(href ?? "", /^\/api\/contracts\/import\/[0-9a-f-]{36}\/original$/i);
+  await page.reload();
+  await page.getByTestId("nav-department-product-contracts").waitFor();
+  const importLink = page.getByTestId("nav-contract-import");
+  if (!(await importLink.isVisible())) await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+  await importLink.click();
+  const historyDownload = page.getByTestId("import-history").locator('a[download][href="' + href + '"]');
+  await historyDownload.waitFor({ state: "visible" });
+  const downloadPromise = page.waitForEvent("download");
+  await historyDownload.click();
+  const download = await downloadPromise;
+  assert.equal(await download.failure(), null);
+  assert.deepEqual(await readFile(await download.path()), await readFile(uploaded), "history downloads the original Excel after reload, byte for byte");
+  console.log("ok - original Excel browser download matches source after reload");
 });
 
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
