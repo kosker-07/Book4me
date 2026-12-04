@@ -4,8 +4,9 @@ import {authenticate,type AuthedRequest} from "../http";
 import {runPlatformAgent} from "./agents/runner";
 import {runTenantAssistant,tenantAssistantGate} from "./agents/tenant";
 import {recordConversationTurn} from "./conversations";
-export const ownerAssistantRouter=Router();
-ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
+export function createOwnerAssistantRouter(runOwner: typeof runPlatformAgent = runPlatformAgent) {
+const router=Router();
+router.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
     const role=req.auth?.role;
     const question=req.body?.question;
@@ -25,10 +26,13 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
       return res.status(403).json({error:"FORBIDDEN"});
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
-    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim(),actor:{sub:req.auth.sub,role:req.auth.role,agencyId:req.auth.agencyId??null}});
+    const result=await runOwner(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim(),actor:{sub:req.auth.sub,role:req.auth.role,agencyId:req.auth.agencyId??null}});
     if(result.runId)
       await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
         channel:"chat",runId:result.runId,text:question.trim()});
     res.json({runId:result.runId,status:result.status,answer:result.text,...(result.files?{files:result.files}:{}),...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });
+return router;
+}
+export const ownerAssistantRouter=createOwnerAssistantRouter();

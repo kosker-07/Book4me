@@ -262,6 +262,80 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
     });
   }
 
+  test("S1-118d HTTP: the ATLAS answer serializes a downloadable card owned by the asking actor", { skip }, async () => {
+    const w = await world();
+    const { default: express } = await import("express");
+    const { createOwnerAssistantRouter } = await import("../../server/ai/owner-routes");
+    const { runAgent } = await import("../../server/ai/runtime");
+    const { pgRunStore } = await import("../../server/ai/store");
+    const { once } = await import("node:events");
+    const local = express();
+    local.use(express.json());
+    let ownerCalls = 0;
+    let modelCalls = 0;
+    const report = { report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } };
+    local.use(createOwnerAssistantRouter(async (db, id, input) => {
+      ownerCalls++;
+      assert.equal(id, "owner-assistant");
+      assert.equal(input.trigger, "owner_question");
+      assert.deepEqual(input.actor, { sub: w.uid.admin, role: "system_admin", agencyId: null });
+      let turn = 0;
+      const agent = { id, model: "fake-model", system: "", enabled: true,
+        dailyTokenBudget: Number.MAX_SAFE_INTEGER, tools: platformTools(db) };
+      return runAgent({ store: pgRunStore(db), model: {
+        async complete() {
+          modelCalls++;
+          if (input.prompt === "raporu dosya olarak ver" && ++turn === 1) {
+            return { content: [{ type: "tool_use", id: "http_export", name: "exportReport", input: report }],
+              stopReason: "tool_use", inputTokens: 1, outputTokens: 1 };
+          }
+          return { content: [{ type: "text", text: "tamam" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 };
+        },
+      } }, agent, { tenantId: null, trigger: input.trigger, prompt: input.prompt, actor: input.actor });
+    }));
+    const fixtureServer = local.listen(0, "127.0.0.1");
+    try {
+      await once(fixtureServer, "listening");
+      const origin = "http://127.0.0.1:" + (fixtureServer.address() as AddressInfo).port;
+      const post = async (question: string) => {
+        const response = await fetch(origin + "/api/ai/assistant/ask", {
+          method: "POST", headers: { authorization: "Bearer " + w.t.admin, "content-type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        assert.equal(response.status, 200);
+        return await response.json() as any;
+      };
+      const answer = await post("raporu dosya olarak ver");
+      assert.equal(answer.status, "done", JSON.stringify(answer));
+      assert.equal(answer.answer, "tamam");
+      assert.ok(answer.runId);
+      assert.equal(answer.files.length, 1);
+      const card = answer.files[0];
+      assert.equal(card.format, "xlsx");
+      assert.equal(card.filters.from, report.filters.from);
+      assert.equal(card.filters.to, report.filters.to);
+      assert.ok(card.rowCount >= 2);
+      assert.ok(Number.isFinite(Date.parse(card.expiresAt)));
+      assert.match(card.downloadUrl, /^\/api\//);
+      const rows = await exportFiles();
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].user_id, w.uid.admin);
+      const file = await download(card.downloadUrl, w.t.admin!);
+      assert.equal(file.status, 200);
+      assert.match(file.type, /spreadsheetml/);
+      assert.deepEqual(file.buf, rows[0].body);
+      const plain = await post("yalnızca metinle yanıtla");
+      assert.equal(plain.status, "done", JSON.stringify(plain));
+      assert.equal(plain.answer, "tamam");
+      assert.equal(Object.hasOwn(plain, "files"), false, "a later text answer must not carry the earlier file");
+      assert.equal((await exportFiles()).length, 1);
+      assert.equal(ownerCalls, 2);
+      assert.equal(modelCalls, 3);
+    } finally {
+      await new Promise<void>((resolve, reject) => fixtureServer.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
   test("S1-118d ask response carries the file card", { skip }, async () => {
     const w = await world();
     const result = await runAsk(w, "admin", { report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } });
