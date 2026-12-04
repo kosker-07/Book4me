@@ -1222,13 +1222,13 @@ async function bookings(filters) {
       b.booking_no,
       b.hotel_name,
       dateTR(b.check_in),
-      statusTR[b.status] || b.status,
+      t("booking.status." + b.status),
       money(b.total, b.currency),
     ])
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
+        btn(t("booking.detail"), () => bookingDetail(b.id), false, "booking-detail"),
       ]),
     );
     table.append(tr);
