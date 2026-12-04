@@ -137,6 +137,22 @@ try {
     }
     await page.close();
   }
+  for (const [locale, expected] of [
+    ["en-US","Try different dates or a longer stay. Minimum stay, release and stop-sale rules may affect availability."],
+    ["tr-TR","Farklı tarihler veya daha uzun konaklama deneyin. Minimum konaklama, release ve stop-sale koşulları müsaitliği etkileyebilir."],
+    ["ar-SA","جرّب تواريخ مختلفة أو إقامة أطول. قد تؤثر شروط الحد الأدنى للإقامة وفترة التحرير وإيقاف البيع على التوافر."],
+    ["ru-RU","Попробуйте другие даты или более длительное проживание. Минимальный срок проживания, release и stop-sale могут влиять на доступность."]
+  ]) {
+    const page = await open({offers:[],locale,requests:[]});
+    await expect(page.getByTestId("empty-availability-hint")).toHaveText(expected);
+    await expect(page.locator(".results-main .empty > div")).toBeVisible();
+    await page.close();
+  }
+  const filtered = await open({offers:today().slice(0,1),requests:[]});
+  await filtered.getByTestId("filter-location").fill("No matching hotel");
+  await expect(filtered.getByTestId("result-card")).toHaveCount(0);
+  await expect(filtered.getByTestId("empty-availability-hint")).toHaveCount(0);
+  await filtered.close();
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
