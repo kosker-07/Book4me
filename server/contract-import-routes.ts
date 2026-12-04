@@ -236,23 +236,20 @@ const REVISION_TARGET_SQL = `SELECT c.hotel_id, h.owner_agency_id FROM hotel_con
   JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1`;
 
 // S1.41 §3: compare only. This is not the new-import endpoint and deliberately has no write path.
-contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...productReaders, raw, h(async (req, res) => {
-  const id = uuidParam(req), scope = await ownedHotel(pool, req, REVISION_TARGET_SQL, id);
-  const owner = scope.owner_agency_id;
-  const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+async function readRevisionComparison(db: { query: import("pg").PoolClient["query"] }, id: string, owner: string, file: Buffer) {
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
-  const target = (await pool.query(`SELECT c.id, c.name, h.name AS hotel FROM hotel_contracts c
+  const target = (await db.query(`SELECT c.id, c.name, h.name AS hotel FROM hotel_contracts c
     JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1 AND h.owner_agency_id = $2`, [id, owner])).rows[0];
   if (!target) throw httpError(404, "NOT_FOUND");
-  const baseline = (await pool.query(`SELECT
+  const baseline = (await db.query(`SELECT
       COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id
     FROM contract_imports i CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
     WHERE i.owner_agency_id = $1 AND i.status = 'confirmed' AND j.hotel->>'contractId' = $2
     ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as { plan?: HotelPlan; id: string } | undefined;
   if (!baseline?.plan) throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
   const previous = baseline.plan;
-  const ratePlans = (await pool.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
+  const ratePlans = (await db.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
       r.name, r.max_adults AS adults, r.max_children AS children, r.max_infants AS infants
     FROM contract_rate_plans cp JOIN rate_plans p ON p.id = cp.rate_plan_id JOIN rooms r ON r.id = p.room_id
     JOIN hotels h ON h.id = r.hotel_id
@@ -267,7 +264,7 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...
       row.board_name !== boardName || String(row.currency).trim() !== previous.currency))
     throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
 
-  const daily = (await pool.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
+  const daily = (await db.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
       d.occupancy_prices AS occupancy
     FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
     JOIN rate_plans p ON p.id = d.rate_plan_id JOIN rooms r ON r.id = p.room_id JOIN hotels h ON h.id = r.hotel_id
@@ -316,8 +313,26 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...
     return proposed.adults === current.adults && proposed.children === current.children && proposed.infants === current.infants
       ? [] : [{ room: row.name, current, proposed }];
   });
-  res.json({ contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
-    differences: compareContractRevision(before, after), capacities, unread, questions: workbook.questions ?? [], warnings: grid.warnings });
+  const differences = compareContractRevision(before, after);
+  const questions = workbook.questions ?? [];
+  const inventory = ratePlans.flatMap(rate => [...(byPlan.get(rate.id)?.values() ?? [])].map(n => ({
+    contractId: target.id, ratePlanId: rate.id, room: rate.name, board: rate.board_name, currency: String(rate.currency).trim(),
+    date: n.day, price: n.amount, occupancy: n.occupancy,
+  })));
+  const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"), differences,
+    unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };
+  return { snapshot, previous, inventory, expectedRatePlans: ratePlans.map(r => r.id),
+    response: { contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
+      differences, capacities, unread, questions, warnings: grid.warnings } };
+}
+
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...productReaders, raw, h(async (req, res) => {
+  const id = uuidParam(req), file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  const compared = await withTransaction(async client => {
+    const scope = await ownedHotel(client, req, REVISION_TARGET_SQL, id);
+    return readRevisionComparison(client, id, scope.owner_agency_id, file);
+  });
+  res.json(compared.response);
 }));
 
 contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
