@@ -67,6 +67,7 @@ try {
     expect(await note.evaluate(n=>n.required)).toBe(false);
     const first = page.getByTestId("guest-firstName");
     expect(await first.evaluate(n=>n.required)).toBe(true);
+    for (const input of await page.locator("form [data-testid^=guest-]:not([data-testid=guest-operationNote])").all()) expect(await input.evaluate(n=>n.required)).toBe(true);
     await page.getByTestId("booking-submit").click();
     expect(requests).toHaveLength(0);
     expect(await first.evaluate(n=>n.validity.valueMissing)).toBe(true);
@@ -153,10 +154,10 @@ try {
   await expect(filtered.getByTestId("result-card")).toHaveCount(0);
   await expect(filtered.getByTestId("empty-availability-hint")).toHaveCount(0);
   await filtered.close();
-  const english = await open({offers:today().slice(0,1),locale:"en-US",requests:[]});
+  const english = await open({offers:today().slice(0,1),locale:"en-US",requests:[],status:"cancelled"});
   await gotoReady(english, origin + "/?page=bookings");
-  await expect(english.getByTestId("booking-row").first()).toContainText("Pending");
-  await expect(english.getByTestId("booking-row").first()).not.toContainText("Beklemede");
+  await expect(english.getByTestId("booking-row").first()).toContainText("Cancelled");
+  await expect(english.getByTestId("booking-row").first()).not.toContainText("İptal edildi");
   await expect(english.getByTestId("booking-detail").first()).toHaveText("Details");
   await english.close();
   for (const [locale,label] of [["en-US","Rooms and guests"],["tr-TR","Oda ve misafirler"],["ar-SA","الغرف والضيوف"],["ru-RU","Номера и гости"]]) {
