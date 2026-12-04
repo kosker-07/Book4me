@@ -675,6 +675,10 @@ function readSheet(s: Sheet): ContractHotel | null {
             if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
             continue;
           }
+          if (n === 1000 || n === 2000) {
+            addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`);
+            continue;
+          }
           const status = target.status as "open" | "closed" | "close_out" | "on_request" | "ask_and_sale";
           if (status === "closed" || status === "close_out" || status === "on_request") continue;
           target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
