@@ -153,6 +153,12 @@ try {
   await expect(filtered.getByTestId("result-card")).toHaveCount(0);
   await expect(filtered.getByTestId("empty-availability-hint")).toHaveCount(0);
   await filtered.close();
+  const english = await open({offers:today().slice(0,1),locale:"en-US",requests:[]});
+  await gotoReady(english, origin + "/?page=bookings");
+  await expect(english.getByTestId("booking-row").first()).toContainText("Pending");
+  await expect(english.getByTestId("booking-row").first()).not.toContainText("Beklemede");
+  await expect(english.getByTestId("booking-detail").first()).toHaveText("Details");
+  await english.close();
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
