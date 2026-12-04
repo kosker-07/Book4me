@@ -52,7 +52,9 @@ try {
         return [...found];
       });
       // product and agent names (ATLAS, LEDGER ...) are written in capitals in every language
-      const wrong = texts.filter((t) => !/^[A-Z0-9 ]+$/.test(t)).filter((t) => language === "en" ? TURKISH.test(t)
+      // Curaçao is the correct English CLDR country name, not Turkish UI text.
+      const englishCuracao = language === "en" && screen === "markets" ? new Intl.DisplayNames(["en"], { type: "region" }).of("CW") : null;
+      const wrong = texts.filter((t) => t !== englishCuracao).filter((t) => !/^[A-Z0-9 ]+$/.test(t)).filter((t) => language === "en" ? TURKISH.test(t)
         : language === "tr" ? /^[A-Za-z][A-Za-z ,.'&()\/:-]{4,}$/.test(t) && ENGLISH.test(t) && !TURKISH.test(t)
         : (/[A-Za-z]{4,}/.test(t) && !(language === "ar" ? /[ء-ي]/ : /[Ѐ-ӿ]/).test(t) && ENGLISH.test(t)) || TURKISH.test(t));
       if (wrong.length) failures.push(`${language} ${screen}: ${wrong.slice(0, 4).join(" | ")}`);
