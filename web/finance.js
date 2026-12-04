@@ -21,7 +21,7 @@ export async function finance({view,api,session,message,errText,bed4bookDateRang
   const clear=make('button',tt('fin.clearDates'),filters);clear.type='button';clear.className='ghost';
   clear.onclick=()=>{rangeInput.value='';delete rangeInput.dataset.checkin;delete rangeInput.dataset.checkout;};
   const submit=make('button',tt('fin.filter'),filters);submit.type='submit';submit.className='primary';
-  const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense'].includes(value)?tt('fin.code.'+value):value;
+  const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense','expense'].includes(value)?tt('fin.code.'+value):value;
   const balanceSection=make('section');balanceSection.className='card';
   const ledgerSection=make('section');ledgerSection.className='card';
   const amount=(value,currency)=>Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
