@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
 import { validAnswerValue } from "../../server/contract-import-routes";
+import { planHotel } from "../../server/contract-import/plan";
+import { priceForOccupancy } from "../../server/occupancy-pricing";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "contract-formats");
 const cache = new Map<string, ReturnType<typeof parseSheets>>();
@@ -439,5 +441,20 @@ test("S1-376 the combination table preserves every parsed price and its workbook
       (room.priceCells ?? []).map(price => [price.source.sheet, price.source.cell, price.amount, price.from, price.to].join("|")))).sort();
     assert.equal(rendered.length, count, file);
     assert.deepEqual(rendered, expected, file);
+  }
+});
+
+test("S1-378 other room types retain the explicit Excel combination, never an invented double", () => {
+  const cases = [
+    { file: "rixos-sungate-s26.xlsx", room: "GRAND KING SUITE", expected: [[4, [], 689], [5, [], 754], [6, [], 819], [2, [], null]] },
+    { file: "rixos-premium-belek-s26.xlsx", room: "LEGENDARY POOL SUITE SWIM-UP", expected: [[2, [], 735], [3, [], 840], [4, [], 945]] },
+    { file: "serenity-queen-2026.xlsx", room: "Deluxe Garden Room (Unit)", expected: [[1, [7], 208.05], [2, [7], 208.05], [4, [], 259.15]] },
+  ] as const;
+  for (const item of cases) {
+    const hotel = contractToGrid(read(item.file)).hotels[0]!;
+    const room = planHotel(hotel).rooms.find(r => r.name === item.room);
+    assert.ok(room, `${item.file}: ${item.room} is not discarded by a double-only requirement`);
+    for (const [adults, ages, expected] of item.expected)
+      assert.equal(priceForOccupancy(room.occupancy[0], adults, [...ages]), expected, `${item.room}: ${adults}/${ages}`);
   }
 });

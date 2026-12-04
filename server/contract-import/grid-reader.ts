@@ -12,6 +12,7 @@ export type GridPeriod = GridDateRange & {
   release_days: number | null;
   allotment: number;
   prices: Record<string, number>;
+  exactOccupancyOnly?: boolean;
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
 export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource };
@@ -786,7 +787,7 @@ const occupantKey = (slug: string): string => {
   if (v === "ROOM") return "room";
   if (/^(?:DBL|DOUBLE)(?: ROOM)?$/.test(v)) return "dbl";
   if (/^(?:SGL|SINGLE|SNG)(?: ROOM)?$/.test(v)) return "sgl";
-  if (/^TRIPLE ROOM$/.test(v)) return "pax3";
+  if (/^TRIPLE(?: ROOM)?$/.test(v)) return "pax3";
   // A unit's rate is the price of the whole unit for its minimum occupancy, not a 3-adult room
   // price: it keeps its own key so it can serve as the base price, never as a "TRIPLE ROOM" line.
   const unit = /^(\d+) ADULTS?(?: MINIMUM)?(?: UNITE| UNIT)(?: P.*)?$/.exec(v);
@@ -795,8 +796,10 @@ const occupantKey = (slug: string): string => {
   // The per-person-in-double cell is the room price ÷ 2. A 24-char label cap can cut "ROOM" to "ROO".
   if (/^(?:P ?P|PER PERSON)(?: IN (?:DBL|DOUBLE)(?: ROO?M?)?(?: PP)?)?$/.test(v)) return "pp_dbl";
   if (/^(?:DBL|DOUBLE) EX_? ?BED$/.test(v)) return "dbl_exb";
-  const pax = /^([234]) (?:PAX|AD|ADL)$/.exec(v);
-  if (pax) return "pax" + pax[1];
+  const pax = /^(\d{1,2}) (?:PAX|AD|ADL|ADULTS?)$/.exec(v);
+  if (pax && Number(pax[1]) >= 1 && Number(pax[1]) <= 14) return "pax" + pax[1];
+  const fixedUnit = /^UNIT (\d{1,2}) PAX$/.exec(v);
+  if (fixedUnit && Number(fixedUnit[1]) >= 1 && Number(fixedUnit[1]) <= 14) return "unit" + fixedUnit[1];
   const family = /^(\d+) (?:AD|ADL|ADULT) \+ (\d+) (?:CHD|CHILD)$/.exec(v);
   if (family) return "adl" + family[1] + "_chd_" + family[2];
   return slug.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -822,10 +825,15 @@ export function contractToGrid(file: ContractFile): GridPreview {
         const pendingDoublePrices: NonNullable<GridRoom["pendingDoublePrices"]> = [];
         const periods = priced.flatMap((p) => {
           const words: Record<string, number> = {};
+          let explicitlyLargerUnit = false;
+          const unitCaps: { max: number; amount: number }[] = [];
           const conflicting = new Set<string>();
           for (const [cellKey, price] of Object.entries(p.prices)) {
             const explicit = price.label && contractOccupancyKey(price.label);
             const k = explicit || occupantKey(cellKey.split(":")[0] ?? "");
+            const cap = /^UNIT\s*\(\s*UP TO\s+(\d{1,2})\s*PAX\s*\)$/i.exec(price.label ?? "");
+            if (cap && Number(cap[1]) >= 1 && Number(cap[1]) <= 14) unitCaps.push({ max: Number(cap[1]), amount: price.amount });
+            if (/^pax(?:[4-9]|1[0-4])$/.test(k)) explicitlyLargerUnit = true;
             if (conflicting.has(k)) continue;
             if (explicit && words[k] !== undefined && words[k] !== price.amount) {
               delete words[k];
@@ -837,17 +845,24 @@ export function contractToGrid(file: ContractFile): GridPreview {
             const unit = /^unit(\d+)$/.exec(k);
             if (unit && words[`pax${unit[1]}`] === undefined) words[`pax${unit[1]}`] = price.amount;
           }
+          for (const { max, amount } of unitCaps) {
+            for (let adults = 1; adults <= max; adults++) words[`pax${adults}`] ??= amount;
+          }
           const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
           const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
             .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
           const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
+          const onlyUnit = unitRate !== undefined && words.dbl === undefined && pp === undefined && words.room === undefined && words.pax2 === undefined;
           const period: GridPeriod = {
             from: p.from, to: p.to, extra_ranges: p.extra_ranges.map(x => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
             prices: words,
           };
-          if (dbl !== undefined) return [{ ...period, prices: { ...words, dbl } }];
+          if (dbl !== undefined && !onlyUnit) return [{ ...period, prices: { ...words, dbl } }];
+          // An explicitly priced larger unit still needs an inventory amount; the amount is not a sellable DBL key.
+          if (unitRate !== undefined || explicitlyLargerUnit)
+            return [{ ...period, exactOccupancyOnly: true, prices: unitRate === undefined ? words : { ...words, dbl: unitRate } }];
           // An unanswered period is kept with its exact question, never published as a rate.
           const cell = r.source.cell;
           const id = `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE!${p.from}..${p.to}`;

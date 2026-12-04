@@ -27,6 +27,8 @@ function doublePriceWorkbook(firstDay = "2027-01-01"): Buffer {
     ["2 Adults + 1 Child (3-11) + 1 Infant (0-2)", "650", "1150", ""],
     ["FAMILY SUITE", "", "", "", "Maximum accommodation in room: 4 Adults + 2 CHD"],
     ["SINGLE", "170", "180", ""], ["DOUBLE", "850", "950", ""], ["ALLOTMENT", "2", "2", ""],
+    ["GRAND SIX SUITE", "", "", "", "Maximum accommodation in room: 6 Adults"],
+    ["4 PAX", "1220", "1250", ""], ["5 PAX", "1320", "1350", ""], ["6 PAX", "1420", "1450", ""], ["ALLOTMENT", "2", "2", ""],
     ["EB10"], [`HOTEL WILL BE CLOSED ${dot(4)} - ${dot(5)}`],
   ];
   const member = (path: string, value: string) => {
@@ -370,22 +372,30 @@ test("S1-378 Excel child and infant age bands return the exact family price thro
   const hotelId = confirmed.body.hotels[0].hotelId;
   await pool.query("UPDATE hotels SET status='active' WHERE id=$1", [hotelId]);
   await pool.query("UPDATE agencies SET platform_fee_percent=0 WHERE id=$1", [w.dmcA]);
-  const rate = (await pool.query(`SELECT p.id FROM rate_plans p JOIN rooms r ON r.id=p.room_id
-    WHERE r.hotel_id=$1 AND r.name='STANDARD DOUBLE'`, [hotelId])).rows[0];
-  const publication = await call("POST", "/api/admin/publications", w.t.admin,
-    { ratePlanId: rate.id, agencyId: w.subA, markupType: "percent", markupValue: 1 });
-  assert.equal(publication.status, 201, JSON.stringify(publication.body));
+  const rates = (await pool.query(`SELECT p.id, r.name FROM rate_plans p JOIN rooms r ON r.id=p.room_id
+    WHERE r.hotel_id=$1 ORDER BY r.name`, [hotelId])).rows;
+  assert.deepEqual(rates.map((r: { name: string }) => r.name), ["FAMILY SUITE", "GRAND SIX SUITE", "STANDARD DOUBLE"]);
+  for (const rate of rates) {
+    const publication = await call("POST", "/api/admin/publications", w.t.admin,
+      { ratePlanId: rate.id, agencyId: w.subA, markupType: "percent", markupValue: 1 });
+    assert.equal(publication.status, 201, JSON.stringify(publication.body));
+  }
   // Explicit fixture markup keeps the contract net and displayed sell price distinct.
-  const search = async (ages: number[], offset = 2, flexDays?: number) => {
-    const g = { adults: 2, children: ages.length, childAges: ages };
+  const search = async (ages: number[], offset = 2, flexDays?: number, adults = 2) => {
+    const g = { adults, children: ages.length, childAges: ages };
     const r = await call("POST", "/api/agency/searches", w.t.subA, { ...g, rooms: 1, roomOccupancies: [g],
       checkIn: day(offset), checkOut: day(offset + 1), nationalities: ["TR"], ...(flexDays ? { flexDays } : {}) });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return r.body;
   };
   const pick = (data: any) => data.results.find((r: any) => r.hotel.id === hotelId && r.room.name === "STANDARD DOUBLE");
-  const double = pick(await search([]));
-  assert.deepEqual([double.total, double.currency], ["1010.00", "EUR"]);
+  const doubles = await search([]);
+  const roomPrices = (data: any) => Object.fromEntries(data.results
+    .filter((r: any) => r.hotel.id === hotelId).map((r: any) => [r.room.name, [r.total, r.currency]]));
+  assert.deepEqual(roomPrices(doubles), { "FAMILY SUITE": ["959.50", "EUR"], "STANDARD DOUBLE": ["1010.00", "EUR"] });
+  for (const [adults, total] of [[4, "1262.50"], [5, "1363.50"], [6, "1464.50"]] as const)
+    assert.deepEqual(roomPrices(await search([], 2, undefined, adults)), { "GRAND SIX SUITE": [total, "EUR"] });
+  assert.deepEqual(roomPrices(await search([], 2, undefined, 3)), {}, "there is no invented triple or double for the six-person unit");
   const family = pick(await search([7, 1], 2, 1));
   assert.deepEqual([family.total, family.currency], ["1161.50", "EUR"]);
   assert.equal(pick(await search([1, 7])).total, family.total, "child ordering does not change the price");

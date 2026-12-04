@@ -8,7 +8,11 @@ export type OccupancyCapacity = { maxChildren: number; maxInfants?: number };
 
 /** Convert a literal Excel label only when every child/infant age band is explicit. */
 export function contractOccupancyKey(label: string): string | null {
-  const [lead, ...pieces] = label.normalize("NFKC").toUpperCase().replace(/[–—−]/g, "-").trim().split(/\s*\+\s*/);
+  const normalized = label.normalize("NFKC").toUpperCase().replace(/[–—−]/g, "-").trim();
+  // A numeric child count is interpreted only when the source supplies its age bands.
+  const shorthand = /^(\d{1,2})\s*\+\s*(\d{1,2})(\s*\(.*)$/.exec(normalized);
+  const expanded = shorthand ? `${shorthand[1]} ADL + ${shorthand[2]} CHD ${shorthand[3]}` : normalized;
+  const [lead, ...pieces] = expanded.split(/\s*\+\s*/);
   if (!lead || !pieces.length) return null;
   const adult = /^(\d{1,2})\s*(?:ADL|AD|ADULTS?)$/.exec(lead);
   const adults = adult ? Number(adult[1]) : /^(?:SGL|SNG|SINGLE)$/.test(lead) ? 1 : /^(?:DBL|DOUBLE)$/.test(lead) ? 2 : 0;
@@ -44,6 +48,8 @@ const ADULT_KEYS: Record<string, number> = { sgl: 1, pax1: 1, dbl: 2, pax2: 2, d
 /** "child_2_adl_1_chd_2_11_99" → 2 adults + 1 child aged 2–11.99; several child ranges may follow the count. */
 export function parseOccupancyKey(key: string): ParsedOccupancy | null {
   if (key in ADULT_KEYS) return { adults: ADULT_KEYS[key]!, children: 0, ranges: [] };
+  const pax = /^pax([6-9]|1[0-4])$/.exec(key);
+  if (pax) return { adults: Number(pax[1]), children: 0, ranges: [] };
   const m = /^(?:contract_)?child_(\d{1,2})_?adl?_(\d{1,2})_chd((?:_\d{1,2}_\d{1,2}_\d{2})+)(?:_inf_(\d{1,2}))?$/.exec(key);
   if (!m) return null;
   const adults = Number(m[1]), children = Number(m[2]);

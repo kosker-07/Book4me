@@ -45,7 +45,9 @@ const parseDay = (s: string) => {
 };
 
 export function roomPrice(p: GridPeriod): number | null {
-  const v = p.prices.dbl ?? (p.prices.pp_dbl !== undefined ? p.prices.pp_dbl * 2 : undefined) ?? p.prices.pax2;
+  const exactUnit = p.exactOccupancyOnly ? Object.entries(p.prices).filter(([key, value]) => /^pax\d+$/.test(key) && Number.isFinite(value) && value > 0)
+    .sort(([a], [b]) => Number(a.slice(3)) - Number(b.slice(3)))[0]?.[1] : undefined;
+  const v = p.prices.dbl ?? (p.prices.pp_dbl !== undefined ? p.prices.pp_dbl * 2 : undefined) ?? p.prices.pax2 ?? exactUnit;
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
 }
 
@@ -78,12 +80,14 @@ export function planHotel(h: GridHotel, doubleAnswers: ReadonlyMap<string, numbe
       const allotment = Number.isInteger(p.allotment) && p.allotment >= 0 ? p.allotment : 0;
       const minStay = Number.isInteger(p.min_stay) && p.min_stay! >= 1 && p.min_stay! <= 60 ? p.min_stay : null;
       const release = Number.isInteger(p.release_days) && p.release_days! >= 0 && p.release_days! <= 365 ? p.release_days : null;
-      occupancyPrices.push(p.prices);
+      const occupancy = { ...p.prices };
+      if (p.exactOccupancyOnly) delete occupancy.dbl; // the inventory base is not an offered guest combination
+      occupancyPrices.push(occupancy);
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
         const days = nights(r.from, r.to);
         if (!days) { plan.errors.push({ room: room.name.trim(), from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
         let overlap = false;
-        for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price, allotment, occupancy: p.prices, minStay, release }); }
+        for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price, allotment, occupancy, minStay, release }); }
         if (overlap) plan.warnings.push({ room: room.name.trim(), from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
       }
     }
