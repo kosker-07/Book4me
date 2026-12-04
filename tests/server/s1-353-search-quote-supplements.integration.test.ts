@@ -250,28 +250,83 @@ describe("S1-353: Quote signing includes supplement-inflated total", () => {
 });
 
 describe("S1-353: Flex days pricing also applies supplements", () => {
-  test("flexed dates include supplements for those dates", async () => {
-    // Create supplement on 2030-12-31
+  test("flex options show the exact payable total only when the event night is inside the stay", async () => {
+    // Keep every shifted stay sellable, including negative controls on both sides of the gala.
+    await pool.query(
+      `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+       SELECT rp.id, d::date, 100.00, 5
+         FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id
+         CROSS JOIN generate_series('2030-12-28'::timestamp, '2031-01-03'::timestamp, '1 day') AS d
+        WHERE h.owner_agency_id = $1 ON CONFLICT (rate_plan_id, stay_date) DO NOTHING`, [w.dmc]);
     await pool.query(
       `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
-       SELECT id, 'Flex Gala', '2030-12-31'::date, true, 100.00, '{}'::jsonb, '{}'
+       SELECT id, 'Flex Gala', '2030-12-31'::date, true, 100.00, '{"0_5": 0}'::jsonb, '{}'
        FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
 
     const s = await search(w.t.sub, { flexDays: 2 });
     assert.equal(s.status, 200, s.raw);
-    assert.ok(s.body.dateOptions);
-    
-    // The requested date option should have supplement
-    const requested = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-30");
-    assert.ok(requested);
-    assert.equal(requested.offerCount, 1);
-    
-    // Flex date 2030-12-29 to 2031-01-01 also includes 2030-12-31
-    const flex1 = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-29");
-    if (flex1) assert.ok(flex1.offerCount >= 0);
-    
-    // Flex date 2030-12-31 to 2031-01-03 also includes 2030-12-31
-    const flex2 = s.body.dateOptions.find((d: any) => d.checkIn === "2030-12-31");
-    if (flex2) assert.ok(flex2.offerCount >= 0);
+    assert.ok(Array.isArray(s.body.dateOptions));
+    // 3 nights × 100 EUR + 10% markup = 330 EUR; 2 adults × 100 EUR gala + 10% = 220 EUR.
+    const stays = [
+      ["2030-12-28", "2030-12-31", 330, 33000], // event night is the exclusive checkout
+      ["2030-12-29", "2031-01-01", 550, 55000],
+      ["2030-12-30", "2031-01-02", 550, 55000],
+      ["2030-12-31", "2031-01-03", 550, 55000], // event night is the inclusive check-in
+      ["2031-01-01", "2031-01-04", 330, 33000],
+    ] as const;
+    assert.deepEqual(s.body.dateOptions.map((d: any) => ({
+      checkIn: d.checkIn, checkOut: d.checkOut, nights: d.nights, offerCount: d.offerCount,
+      minTotal: Number(d.minTotal), currency: d.currency,
+    })), stays.map(([checkIn, checkOut, minTotal]) => ({
+      checkIn, checkOut, nights: 3, offerCount: 1, minTotal, currency: "EUR",
+    })));
+
+    const { verifyQuote } = await import("../../server/quotes");
+    for (const [checkIn, checkOut, , expectedMinor] of stays) {
+      const exact = await search(w.t.sub, { checkIn, checkOut });
+      assert.equal(exact.status, 200, exact.raw);
+      assert.equal(exact.body.results.length, 1);
+      const quoteId = exact.body.results[0].quoteId;
+      assert.ok(quoteId, "expected a signed quote for " + checkIn);
+      const signed = verifyQuote(quoteId, process.env.SESSION_SECRET!);
+      assert.ok(signed.ok, "invalid signed quote for " + checkIn);
+      assert.equal(signed.quote.totalMinor, expectedMinor, "signed total for " + checkIn);
+      assert.equal(signed.quote.currency, "EUR");
+      assert.equal(signed.quote.minorUnits, 2);
+    }
   });
+});
+
+test("S1-353 fractional event prices use the offer currency precision on every shifted stay", async () => {
+  const { addDays, cheapestTotal, flexDateOptions, offersFromRows } = await import("../../server/search-flex");
+  const stay = { checkIn:"2030-12-30", checkOut:"2031-01-02", rooms:1,
+    roomOccupancies:[{ adults:2, children:1, childAges:[5] }] };
+  const today="2030-01-01";
+  const pricing = { stay, occupancy:{ adults:2, children:1, childAges:[5] }, nationalities:["TR"], fxComparison:new Map() };
+  const db = { query() { throw new Error("preloaded supplemental prices must not query a database"); } } as any;
+  for (const [currency, minorUnits, adultPrice, baseMinor, eventMinor] of [
+    ["JPY",0,1.25,300,303], ["KWD",3,1.234,300000,302468],
+  ] as const) {
+    const eventSupplements = [{ id:"gala", hotelId:"hotel", name:"Gala", eventDate:"2030-12-31",
+      eventDateTo:null, isCompulsory:true, adultPrice, childPrices:{"0_5":0}, boardBasis:[] }];
+    const data = (checkIn:string) => ({ rows:[{
+      rate_plan_id:"rate", board_name:"BB", currency, minor_units:minorUnits, cancellation_policy:{}, payment_terms:{},
+      sales_conditions:{}, contract_id:"contract", contract_max_stay_nights:null, room_id:"room", room_name:"Family",
+      room_key:"", max_adults:2, max_children:2, hotel_id:"hotel", hotel_name:"Hotel", hotel_group_key:null,
+      location:"Antalya", category:null, amenities:[], markup_type:"percent" as const, markup_value:"0",
+      source:"agency_hotel_sales", platform_margin_percent:"0", buyer_markup_percent:"0", platform_fee_percent:"0",
+      nights:[0,1,2].map(n=>({date:addDays(checkIn,n),price:"100.00",occ:null,min:null,rel:null})),
+    }], rulesFor:new Map(), specialOffers:new Map() });
+    const requestedRows = data(stay.checkIn);
+    const current = await offersFromRows(requestedRows.rows,{ ...pricing, ...requestedRows, today, eventSupplements },db);
+    assert.equal(current.offers[0]?.totalMinor,eventMinor,currency + " direct quote");
+    const requested = { checkIn:stay.checkIn, checkOut:stay.checkOut, nights:3, offerCount:1,
+      ...cheapestTotal(current.offers,requestedRows.rows) };
+    const options=await flexDateOptions({requested,flexDays:2,today,pricing,loadShift:async start=>data(start),db,eventSupplements});
+    assert.equal(options.length,5);
+    const { formatMinor } = await import("../../server/pricing");
+    const expected = [baseMinor,eventMinor,eventMinor,eventMinor,baseMinor];
+    assert.deepEqual(options.map(o=>[o.minTotal,o.currency,o.offerCount]),
+      expected.map(amount=>[formatMinor(amount,minorUnits),currency,1]),currency + " shifted prices");
+  }
 });
