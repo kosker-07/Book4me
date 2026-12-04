@@ -2373,8 +2373,8 @@
   "edits": [
    [
     "server/contract-import-routes.ts",
-    "  if (type === \number) return /^\\d+(?:[.,]\\d+)?$/.test(value);",
-    "  if (type === \number) return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
+    "  if (type === \"number\") return /^\\d+(?:[.,]\\d+)?$/.test(value);",
+    "  if (type === \"number\") return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
    ]
   ]
  }
