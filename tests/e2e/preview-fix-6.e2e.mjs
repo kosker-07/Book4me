@@ -159,6 +159,12 @@ try {
   await expect(english.getByTestId("booking-row").first()).not.toContainText("Beklemede");
   await expect(english.getByTestId("booking-detail").first()).toHaveText("Details");
   await english.close();
+  for (const [locale,label] of [["en-US","Rooms and guests"],["tr-TR","Oda ve misafirler"],["ar-SA","الغرف والضيوف"],["ru-RU","Номера и гости"]]) {
+    const page = await open({offers:today().slice(0,1),locale,requests:[]});
+    await expect(page.getByText(label,{exact:true}).first()).toBeVisible();
+    await expect(page.getByText("Misafirler & Oda",{exact:true})).toHaveCount(0);
+    await page.close();
+  }
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
