@@ -58,7 +58,7 @@ async function world() {
   const plan = (await pool.query("SELECT p.id FROM rate_plans p JOIN rooms r ON r.id = p.room_id WHERE r.name LIKE 'STANDARD ROOM LAND VIEW%'")).rows[0].id;
   assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: plan, agencyId: sub, markupType: "percent", markupValue: 0 })).status, 201);
   const contract = (await pool.query("SELECT hc.id FROM hotel_contracts hc JOIN contract_rate_plans crp ON crp.contract_id = hc.id WHERE crp.rate_plan_id = $1", [plan])).rows[0].id;
-  return { t, plan, contract };
+  return { t, plan, contract, importId: pre.body.importId, deluxe };
 }
 const search = async (token: string, rooms: { adults: number; childAges: number[] }[], checkIn = "2027-03-06", checkOut = "2027-03-09") => {
   const adults = rooms.reduce((s, r) => s + r.adults, 0), ages = rooms.flatMap(r => r.childAges);
@@ -141,4 +141,65 @@ test("X12 booking two rooms with different occupancies: one night row per room, 
   assert.equal(Number((await pool.query("SELECT sum(reserved) AS n FROM inventory_daily WHERE rate_plan_id = $1", [w.plan])).rows[0].n), 6, "2 rooms x 3 nights");
   assert.equal((await request("PATCH", `/api/backoffice/bookings/${booked.body.id}/status`, w.t.admin!, { status: "cancelled" })).status, 200);
   assert.equal(Number((await pool.query("SELECT sum(reserved) AS n FROM inventory_daily WHERE rate_plan_id = $1", [w.plan])).rows[0].n), 0, "released per night, not per row");
+});
+
+const bookCrystalRoom = (token: string, quoteId: string, adults: number) =>
+  request("POST", "/api/agency/bookings", token, { quoteId,
+    guest: { firstName: "Test", lastName: "Guest", adults, children: 0, childAges: [], email: "g@test.local", phone: "+905551112233", nationality: "TR" },
+    otherGuests: Array.from({ length: adults - 1 }, (_, i) => ({ firstName: i === 0 ? "Second" : "Third", lastName: "Guest", type: "adult", nationality: "TR" })),
+    operationNote: "Test arrival",
+  });
+
+test("Excel last-room acceptance: single and double quotes cannot both book the final available room", { skip }, async () => {
+  const w = await world();
+  const dates = ["2027-03-06", "2027-03-07", "2027-03-08"];
+  await pool.query("UPDATE inventory_daily SET allotment=1 WHERE rate_plan_id=$1 AND stay_date=ANY($2::date[])", [w.plan, dates]);
+  const [single, double] = await Promise.all([
+    search(w.t.sub!, [{ adults: 1, childAges: [] }]),
+    search(w.t.sub!, [{ adults: 2, childAges: [] }]),
+  ]);
+  assert.deepEqual([single[0]?.total, double[0]?.total], ["270.00", "360.00"]);
+  const outcomes = await Promise.all([
+    bookCrystalRoom(w.t.sub!, single[0]!.quoteId, 1),
+    bookCrystalRoom(w.t.sub!, double[0]!.quoteId, 2),
+  ]);
+  assert.deepEqual(outcomes.map(r => r.status).sort(), [201, 409], JSON.stringify(outcomes));
+  assert.equal(outcomes.find(r => r.status === 409)?.body.error, "ALLOTMENT_UNAVAILABLE");
+  const rows = (await pool.query("SELECT reserved FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=ANY($2::date[]) ORDER BY stay_date", [w.plan, dates])).rows;
+  assert.deepEqual(rows.map((r: { reserved: number }) => r.reserved), [1, 1, 1], "one room per night, no leaked reservation");
+  assert.equal(Number((await pool.query("SELECT count(*) n FROM bookings WHERE rate_plan_id=$1", [w.plan])).rows[0].n), 1);
+  assert.deepEqual(await search(w.t.sub!, [{ adults: 2, childAges: [] }]), [], "last stock is no longer offered");
+});
+
+test("S1-448 Excel approved same-contract revision does not sell an omitted night or change a confirmed booking", { skip }, async () => {
+  const w = await world();
+  const adults = [{ adults: 2, childAges: [] }];
+  const [quote] = await search(w.t.sub!, adults);
+  const booked = await bookCrystalRoom(w.t.sub!, quote.quoteId, 2);
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  const readSnapshot = async () => (await pool.query(`SELECT bn.stay_date::text AS day, bn.sell_price::text AS price,
+      bn.currency, b.status FROM booking_nights bn JOIN bookings b ON b.id=bn.booking_id
+      WHERE bn.booking_id=$1 ORDER BY bn.stay_date, bn.room_no`, [booked.body.id])).rows;
+  const original = await readSnapshot();
+  assert.equal(original.length, 3);
+  const removedUnsold = "2027-03-12", removedBooked = "2027-03-07";
+  assert.equal((await search(w.t.sub!, adults, "2027-03-11", "2027-03-14")).length, 1, "baseline: the unsold night is offered");
+  // Fixture only: model an explicitly approved replacement for the SAME import/contract.
+  // A fresh file/hash is a separate contract and must never implicitly expire another contract.
+  const stored = (await pool.query("SELECT preview FROM contract_imports WHERE id=$1", [w.importId])).rows[0].preview;
+  const plan = stored.plans[w.deluxe.index];
+  const room = plan.rooms.find((r: { name: string }) => r.name === "STANDARD ROOM LAND VIEW");
+  assert.ok(room && room.dates.includes(removedUnsold) && room.dates.includes(removedBooked));
+  const keep = room.dates.map((day: string) => day !== removedUnsold && day !== removedBooked);
+  for (const field of ["dates", "prices", "allotments", "occupancy", "minStays", "releases"]) {
+    if (Array.isArray(room[field])) room[field] = room[field].filter((_value: unknown, index: number) => keep[index]);
+  }
+  await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL, preview=$2 WHERE id=$1", [w.importId, JSON.stringify(stored)]);
+  const capacities = (w.deluxe.capacityMissing as string[]).map(name => ({ hotel: w.deluxe.name, name, adults: 3, children: 2 }));
+  const confirmation = await request("POST", `/api/contracts/import/${w.importId}/confirm`, w.t.master!,
+    { ...VALID_TERMS, hotels: [w.deluxe.index], capacities });
+  assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
+  assert.equal(confirmation.body.hotels[0].contractId, w.contract, "the approved revision targets the same contract");
+  assert.deepEqual(await readSnapshot(), original, "the booked nights, price and status are unchanged");
+  assert.deepEqual(await search(w.t.sub!, adults, "2027-03-11", "2027-03-14"), [], "the removed unsold night must not remain for sale");
 });
