@@ -1627,9 +1627,9 @@ function packageResults() {
   return section;
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
-function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}) {
+function bed4bookDateRange(input, { checkIn, checkOut, historical = false, singleDate = false } = {}) {
   input.readOnly = true;
-  input.placeholder = t(historical ? "fin.dateRange" : "l10n.selectCheckInCheckOut");
+  input.placeholder = t(historical ? (singleDate || "fin.dateRange") : "l10n.selectCheckInCheckOut");
   const host = input.closest("label");
   host.classList.add("b4b-date-host");
   const popup = document.createElement("div");
@@ -1670,7 +1670,7 @@ function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}
     const next = document.createElement("button");
     next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label",historical?t("fin.nextMonth"):"Sonraki ay");
     next.onclick = () => { offset++; render(); };
-    header.append(prev,node("strong",historical ? t(start?"fin.endDate":"fin.startDate") : (start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin")),next);
+    header.append(prev,node("strong",historical ? t(singleDate || (start?"fin.endDate":"fin.startDate")) : (start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin")),next);
     popup.append(header);
     const months = document.createElement("div"); months.className = "b4b-calendar-months";
     for(let m=0;m<2;m++){
@@ -1689,6 +1689,7 @@ function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}
         button.setAttribute("aria-label",date.toLocaleDateString(historical ? getLanguage() : "tr-TR",{day:"numeric",month:"long",year:"numeric"}));
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
+          if(singleDate){input.value=iso(date);popup.hidden=true;input.focus({preventScroll:true});input.dispatchEvent(new Event("change",{bubbles:true}));return;}
           if(!start||date<start||(!historical&&date.getTime()===start.getTime())){start=date;render();return;}
           setRange(start, date);
           popup.hidden = true;
