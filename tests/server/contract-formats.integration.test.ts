@@ -421,3 +421,23 @@ test("S1-379b a number answer is a plain unsigned amount, never a negative or a 
   assert.equal(validAnswerValue("currency", "TRY"), true);
   assert.equal(validAnswerValue("date_range", "2027-01-01..2027-01-09"), true);
 });
+
+test("S1-376 the combination table preserves every parsed price and its workbook cell", () => {
+  const cases: [string, number][] = [
+    ["granada-okurcalar-s26-middle-east.xlsx", 333],
+    ["rixos-premium-belek-s26.xlsx", 736],
+    ["rixos-sungate-s26.xlsx", 1792],
+    ["sejour-xanadu-w2122-sample.xlsx", 343],
+    ["serenity-queen-2026.xlsx", 434],
+  ];
+  for (const [file, count] of cases) {
+    const contract = read(file);
+    const expected = contract.hotels.flatMap(hotel => hotel.rooms.flatMap(room => room.periods.flatMap(period =>
+      Object.values(period.prices).flatMap(price => [period, ...period.extra_ranges].map(range =>
+        [price.sheet, price.cell, price.amount.toFixed(2), range.from, range.to].join("|")))))).sort();
+    const rendered = contractToGrid(contract).hotels.flatMap(hotel => hotel.rooms.flatMap(room =>
+      (room.priceCells ?? []).map(price => [price.source.sheet, price.source.cell, price.amount, price.from, price.to].join("|")))).sort();
+    assert.equal(rendered.length, count, file);
+    assert.deepEqual(rendered, expected, file);
+  }
+});

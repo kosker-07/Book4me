@@ -13,8 +13,12 @@ export type GridPeriod = GridDateRange & {
   prices: Record<string, number>;
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
-export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
-export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null };
+export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource };
+export type ContractRoomHeader = { roomCount: number | null; size: number | null; source: GridSource };
+export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null;
+  pendingDoublePrices?: { questionId: string; period: GridPeriod }[];
+  priceCells?: ContractPriceCell[]; header?: ContractRoomHeader };
+export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null; from?: string; to?: string };
 export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
@@ -255,7 +259,7 @@ export function isSejourLayout(file: Buffer): boolean {
 // Every value keeps the sheet and cell it came from. A field the contract does not have is listed
 // in not_in_contract instead of taking a default; anything ambiguous becomes a question.
 export type GridSource = { sheet: string; cell: string };
-export type GridPrice = GridSource & { amount: number };
+export type GridPrice = GridSource & { amount: number; label?: string };
 export type ContractPeriod = {
   from: string; to: string;
   header_cells: string[];
@@ -666,20 +670,18 @@ function readSheet(s: Sheet): ContractHotel | null {
         for (let c = p.startCol; c <= p.endCol; c++) {
           const raw = cell(s, r, c);
           if (!raw) continue;
+          const n = numberAt(s, r, c);
+          // A closure is evidence from the workbook, not the numerical value of a rate.
+          if (target.status === "closed") continue;
           if (isCloseOut(raw)) { target.status = "close_out"; target.prices = {}; continue; }
           if (isOnRequest(raw)) { target.status = "on_request"; target.prices = {}; continue; }
-          const n = numberAt(s, r, c);
           if (n === null) {
             if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
             continue;
           }
-          if (n === 1000 || n === 2000) {
-            target.status = "closed";
-            target.prices = {};
-            continue;
-          }
-          if (target.status === "closed" || target.status === "close_out" || target.status === "on_request") continue;
-          target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
+          if (target.status === "close_out" || target.status === "on_request") continue;
+          const key = `${slug}:${colName(c)}`;
+          target.prices[target.prices[key] ? `${key}:${r}` : key] = { sheet: s.name, cell: a1(c, r), amount: round2(raw), label: labelAt(s, r) };
         }
       }
     };
@@ -809,9 +811,14 @@ export function contractToGrid(file: ContractFile): GridPreview {
     const asked: GridQuestion[] = [];
     const roomsWithMissingDouble: Set<string> = new Set();
     const rooms = h.rooms.map((r) => {
+        const priceCells = r.periods.flatMap(period => Object.entries(period.prices).flatMap(([key, price]) =>
+          [period, ...period.extra_ranges].map(({ from, to }) => ({ from, to,
+            combination: { label: price.label || key.split(":")[0] || "" }, amount: price.amount.toFixed(2),
+            currency: h.currency, source: { sheet: price.sheet, cell: price.cell },
+          }))));
         const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
         if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
-        let missingDouble = false;
+        const pendingDoublePrices: NonNullable<GridRoom["pendingDoublePrices"]> = [];
         const periods = priced.flatMap((p) => {
           const words: Record<string, number> = {};
           for (const [cellKey, price] of Object.entries(p.prices)) {
@@ -822,37 +829,28 @@ export function contractToGrid(file: ContractFile): GridPreview {
             if (unit && words[`pax${unit[1]}`] === undefined) words[`pax${unit[1]}`] = price.amount;
           }
           const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
-          // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded. Taking the
-          // first other line (SGL, 3 PAX, 1 Adl + 1 Chd …) as the room price would invent one. A
-          // unit-rate row is the unit's own price, so it may serve as the base.
           const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
             .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
           const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
-          if (dbl === undefined) { missingDouble = true; }
-          if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
-            warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
-          }
-          // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded
-          if (dbl === undefined) return [];
-          return [{
-            from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
+          const period: GridPeriod = {
+            from: p.from, to: p.to, extra_ranges: p.extra_ranges.map(x => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
-            prices: { ...words, dbl },
-          }];
-        });
-        if (missingDouble) {
+            prices: words,
+          };
+          if (dbl !== undefined) return [{ ...period, prices: { ...words, dbl } }];
+          // An unanswered period is kept with its exact question, never published as a rate.
           const cell = r.source.cell;
-          // The question is part of this call's result, never pushed into the reader's own hotel:
-          // a second contractToGrid on the same file must ask once, not twice.
-          asked.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
-            code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
+          const id = `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE!${p.from}..${p.to}`;
+          asked.push({ sheet: r.source.sheet, cell, id, code: "MISSING_DOUBLE_PRICE",
+            message: `${r.name}: no two-adult price for ${p.from}..${p.to}`,
+            answerType: "number", hotel: h.name, room: r.name, from: p.from, to: p.to });
+          pendingDoublePrices.push({ questionId: id, period });
           roomsWithMissingDouble.add(r.name);
-        }
-        return {
-          name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
-          periods,
-        };
+          return [];
+        });
+        return { name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
+          periods, pendingDoublePrices, priceCells, header: { roomCount: r.count, size: r.area_m2, source: r.source } };
     });
     return {
       name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,

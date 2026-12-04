@@ -10,7 +10,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview } from "./contract-import/grid-reader";
+import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -36,7 +36,8 @@ function summarize(plans: HotelPlan[]) {
     index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, market: p.market, validFrom: p.validFrom, validTo: p.validTo,
     rooms: p.rooms.map(r => ({ name: r.name, nights: r.dates.length, firstNight: r.dates[0], lastNight: r.dates[r.dates.length - 1],
       minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2),
-      capacity: r.capacity ?? null })),
+      capacity: r.capacity ?? null,
+      roomType: r.name, header: r.header, prices: r.priceCells ?? [] })),
     capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),
     errors: p.errors, warnings: p.warnings
   }));
@@ -131,7 +132,8 @@ const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: {
 });
 const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
   importId: imp.id, sha256: imp.file_sha256, status: imp.status,
-  ...imp.preview, open: countOpen(imp.preview),
+  ...Object.fromEntries(Object.entries(imp.preview).filter(([key]) => key !== "sourceHotels")),
+  hotels: summarize(imp.preview.plans ?? []), open: countOpen(imp.preview),
 });
 const RESOLUTIONS = new Set(["info", "not_loaded"]);
 
@@ -160,7 +162,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
     }
   }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
-  const plans = grid.hotels.map(planHotel);
+  const plans = grid.hotels.map(h => planHotel(h));
+  const sourceHotels = grid.hotels.some(h => h.rooms.some(r => r.pendingDoublePrices?.length)) ? grid.hotels : undefined;
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
   for (const p of plans) {
     const market = resolveMarket(p.market, groups);
@@ -179,7 +182,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
     unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
@@ -265,27 +268,25 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
     });
   }
-  const plans: HotelPlan[] = imp.preview.plans;
+  let plans: HotelPlan[] = imp.preview.plans;
   const supplied = capacityFromBody(b);
-  // S1-379e: Apply MISSING_DOUBLE_PRICE answers to the plans before writing inventory
-  const questionsWithAnswers = (imp.preview.questions ?? []).filter((q: any) => q.answer != null && q.code === "MISSING_DOUBLE_PRICE");
-  for (const q of questionsWithAnswers) {
-    const answerValue = Number(q.answer);
-    if (!Number.isFinite(answerValue) || answerValue <= 0) continue;
-    // Find the specific hotel and room and replace 0 prices with the answered value
-    for (const p of plans) {
-      if (p.name.trim() === (q.hotel ?? "").trim()) {
-        for (const r of p.rooms) {
-          if (r.name.trim() === (q.room ?? "").trim()) {
-            // Replace 0 prices with the answered value (0 is the placeholder for missing dbl)
-            r.prices = r.prices.map((priceStr: string) => {
-              const price = parseFloat(priceStr);
-              return price === 0 ? answerValue.toFixed(2) : priceStr;
-            });
-          }
-        }
-      }
-    }
+  const byId = new Map(answers.map(a => [a.id, a.value]));
+  const doubleAnswers = new Map<string, number>();
+  for (const q of (imp.preview.questions ?? []) as (OpenQuestion & { answer?: string | null })[]) {
+    if (q.code !== "MISSING_DOUBLE_PRICE") continue;
+    const raw = byId.get(q.id) ?? q.answer;
+    const value = Number(raw?.replace(",", "."));
+    if (!raw || !validAnswerValue("number", raw) || !Number.isFinite(value) || value <= 0)
+      throw httpError(400, "INVALID_ANSWER", { id: q.id, answerType: "number" });
+    doubleAnswers.set(q.id, value);
+  }
+  if (doubleAnswers.size) {
+    const source = imp.preview.sourceHotels as GridHotel[] | undefined;
+    const known = new Set(source?.flatMap(h => h.rooms.flatMap(r => (r.pendingDoublePrices ?? []).map(p => p.questionId))));
+    if (!source || [...doubleAnswers.keys()].some(id => !known.has(id)))
+      throw httpError(409, "CONTRACT_PREVIEW_REUPLOAD_REQUIRED");
+    plans = source.map(h => planHotel(h, doubleAnswers));
+    if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   }
   let selected: number[] = plans.map((_, i) => i);
   if (b.hotels !== undefined) {
@@ -293,22 +294,12 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
-  // S1-375: if the preview flagged rooms as missing capacity, confirm must supply it or be refused with 400
-  const capacityMissing = imp.preview.capacityMissing ?? [];
+  // Recheck selected rooms, including previews saved before capacityMissing existed.
   const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
-  if (capacityMissing.length > 0) {
-    const missing: { hotel: string; room: string }[] = [];
-    for (const index of selected) {
-      const p = plans[index]!;
-      for (const r of p.rooms) {
-        const roomKey = `${p.name}!${r.name}`;
-        if (capacityMissing.some((m: { hotel: string; room: string }) => `${m.hotel}!${m.room}` === roomKey) && !r.capacity && !capacityFor(p.name, r.name)) {
-          missing.push({ hotel: p.name, room: r.name });
-        }
-      }
-    }
-    if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
-  }
+  const missing = selected.flatMap(index => plans[index]!.rooms
+    .filter(r => r.dates.length && !r.capacity && !capacityFor(plans[index]!.name, r.name))
+    .map(r => ({ hotel: plans[index]!.name, room: r.name })));
+  if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
@@ -352,7 +343,9 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       let nightsWritten = 0, ratePlans = 0;
       const capacityKept: string[] = [];
       for (const r of p.rooms) {
-        const capacity = capacityFor(p.name, r.name) ?? r.capacity ?? { adults: 2, children: 0, infants: 0 };
+        if (!r.dates.length) continue;
+        const capacity = capacityFor(p.name, r.name) ?? r.capacity;
+        if (!capacity) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: [{ hotel: p.name, room: r.name }] });
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
         if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, description, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
           [hotel.id, r.name, r.description, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
@@ -374,14 +367,16 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
             `INSERT INTO rate_plans(room_id, board_name, currency, cancellation_policy, payment_terms, import_meta)
              VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb) RETURNING id`,
             [room.id, (p.concept || "Contract rate").slice(0, 200), p.currency, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms),
-             JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices })])).rows[0];
+             JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [] })])).rows[0];
           // A trigger attaches every new rate plan to the hotel's default contract; move it to this import's contract.
           await client.query("UPDATE contract_rate_plans SET contract_id = $2 WHERE rate_plan_id = $1", [plan.id, contract.id]);
           ratePlans++;
         } else {
           // Re-import of the same contract: the terms confirmed now apply to its rate plans too.
-          await client.query("UPDATE rate_plans SET cancellation_policy = $2::jsonb, payment_terms = $3::jsonb WHERE id = $1",
-            [plan.id, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms)]);
+          await client.query(`UPDATE rate_plans SET cancellation_policy = $2::jsonb, payment_terms = $3::jsonb,
+                      import_meta = COALESCE(import_meta, '{}'::jsonb) || $4::jsonb WHERE id = $1`,
+            [plan.id, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms),
+              JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [] })]);
         }
         await client.query(
           `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices, min_stay, release_days)

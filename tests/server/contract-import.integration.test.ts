@@ -6,8 +6,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { crc32 } from "node:zlib";
-import { entries } from "../../server/contract-import/grid-reader";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -16,62 +14,32 @@ let pool: any, server: Server, base: string, hashPassword: (s: string) => string
 const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
 
-// Helper function to create a modified xlsx buffer with one blank double-price cell
-function createPeninsulaMissingDbl(): Buffer {
-  const zip = entries(PENINSULA);
-  const sheet1Xml = zip.get("xl/worksheets/sheet1.xml")?.toString() ?? "";
-  // Blank cell I20 which contains the DOUBLE price (formula I19*2)
-  // This will trigger MISSING_DOUBLE_PRICE question
-  const modifiedXml = sheet1Xml.replace(
-    '<c r="I20" s="316"><f>I19*2</f><v>400</v></c>',
-    '<c r="I20" s="316"/>'
-  );
-  zip.set("xl/worksheets/sheet1.xml", Buffer.from(modifiedXml));
-  
-  // Create a new ZIP with stored (uncompressed) entries
-  const entriesArray: { name: string; data: Buffer }[] = [];
-  for (const [name, data] of zip) {
-    entriesArray.push({ name, data });
-  }
-  
-  const fileParts: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  for (const e of entriesArray) {
-    const name = Buffer.from(e.name, "utf8");
-    const local = Buffer.alloc(30 + name.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0, 6);
-    local.writeUInt16LE(0, 8);                      // stored
-    local.writeUInt16LE(0, 10);
-    local.writeUInt16LE(0, 12);
-    local.writeUInt32LE(crc32(e.data) >>> 0, 14);
-    local.writeUInt32LE(e.data.length, 18);
-    local.writeUInt32LE(e.data.length, 22);
-    local.writeUInt16LE(name.length, 26);
-    local.writeUInt16LE(0, 28);
-    name.copy(local, 30);
-    fileParts.push(local);
-    fileParts.push(e.data);
-    centrals.push(Buffer.concat([Buffer.from([0x02, 0x00]), Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0x00, 0x00, 0x00])]));
-    offset += 30 + name.length + e.data.length;
-  }
-  
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(0, 4);
-  end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(entriesArray.length, 8);
-  end.writeUInt16LE(entriesArray.length, 10);
-  end.writeUInt32LE(fileParts.filter((_, i) => i % 2 === 0).reduce((a, b) => a + b.length, 0), 12);
-  end.writeUInt32LE(offset, 16);
-  end.writeUInt16LE(0, 20);
-  
-  return Buffer.concat([...fileParts, ...centrals, end]);
+// A deterministic worksheet with three periods on the same room: unanswered, priced, and closed.
+function doublePriceWorkbook(): Buffer {
+  const rows = [
+    ["HOTEL NAME", "Exact Period Test Hotel"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", "2027-01-01", "2027-01-03", "2027-01-05"],
+    ["", "2027-01-02", "2027-01-04", "2027-01-06"],
+    ["STANDARD DOUBLE", "", "", "", "Maximum accommodation in room: 2 Adults"],
+    ["SINGLE", "75", "90", "1000"], ["DOUBLE", "", "1000", "2000"], ["ALLOTMENT", "3", "3", "3"],
+    ["2 Adults + 1 Child (3-11) + 1 Infant (0-2)", "650", "1150", ""],
+    ["FAMILY SUITE", "", "", "", "Maximum accommodation in room: 4 Adults + 2 CHD"],
+    ["SINGLE", "170", "180", ""], ["DOUBLE", "850", "950", ""], ["ALLOTMENT", "2", "2", ""],
+    ["EB10"], ["HOTEL WILL BE CLOSED 05.01.2027 - 06.01.2027"],
+  ];
+  const member = (path: string, value: string) => {
+    const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(body.length, 18); header.writeUInt32LE(body.length, 22); header.writeUInt16LE(name.length, 26);
+    return Buffer.concat([header, name, body]);
+  };
+  const sheet = `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => value
+    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData></worksheet>`;
+  return Buffer.concat([
+    member("xl/workbook.xml", '<workbook><sheets><sheet name="Rates" r:id="rId1"/></sheets></workbook>'),
+    member("xl/worksheets/sheet1.xml", sheet),
+  ]);
 }
-
-const PENINSULA_MISSING_DBL = createPeninsulaMissingDbl();
 
 async function call(method: string, p: string, token: string, body?: Buffer | object) {
   const isFile = Buffer.isBuffer(body);
@@ -358,25 +326,34 @@ test("S1-377d a cell the reader could not map blocks the confirm with its own er
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
 });
 
-test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
-  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
-  assert.equal(pre.status, 201);
-  const questions = pre.body.questions ?? [];
-  const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
-  assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question");
-
-  const answers = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-    { ...terms, answers });
-  assert.equal(ok.status, 200, "answering MISSING_DOUBLE_PRICE should work: " + JSON.stringify(ok.body));
-  
-  const roomName = missingDoubleQ.room;
-  const allRooms = (await pool.query("SELECT id, name FROM rooms")).rows;
-  const room = allRooms.find((r: any) => r.name === roomName);
-  assert.ok(room, `the room ${roomName} should be written`);
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, doublePriceWorkbook());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const questions = pre.body.questions as { id: string; code: string; room: string; from?: string; to?: string }[];
+  const missing = questions.filter(q => q.code === "MISSING_DOUBLE_PRICE");
+  assert.deepEqual(missing.map(q => [q.room, q.from, q.to]), [["STANDARD DOUBLE", "2027-01-01", "2027-01-02"]]);
+  assert.ok(!questions.some(q => q.code === "PLACEHOLDER_PRICE"), "an explicitly resolved closed range is not an open question");
+  const expectedFamilyCell = { from: "2027-01-03", to: "2027-01-04", combination: { label: "2 Adults + 1 Child (3-11) + 1 Infant (0-2)" },
+    amount: "1150.00", currency: "EUR", source: { sheet: "Rates", cell: "C10" } };
+  const previewRoom = pre.body.hotels[0].rooms.find((r: { name: string }) => r.name === "STANDARD DOUBLE");
+  assert.deepEqual(previewRoom.prices.find((p: { source: { cell: string } }) => p.source.cell === "C10"), expectedFamilyCell);
+  assert.ok(pre.body.hotels[0].rooms.some((r: { name: string; prices: unknown[] }) => r.name === "FAMILY SUITE" && r.prices.length));
+  const reread = await call("GET", `/api/contracts/import/${pre.body.importId}`, w.t.masterA);
+  assert.equal(reread.status, 200);
+  assert.deepEqual(reread.body.hotels[0].rooms.find((r: { name: string }) => r.name === "STANDARD DOUBLE").prices, previewRoom.prices);
+  assert.equal(await count("SELECT count(*) AS n FROM rooms"), 0);
+  const answers = questions.map(q => ({ id: q.id, value: q.code === "MISSING_DOUBLE_PRICE" ? "500,25" : "0" }));
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, answers });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const room = (await pool.query("SELECT id, name FROM rooms WHERE name = $1", [missing[0]!.room])).rows[0];
+  assert.ok(room, "the answered room is written");
+  const meta = (await pool.query("SELECT import_meta FROM rate_plans WHERE room_id = $1", [room.id])).rows[0].import_meta;
+  assert.deepEqual(meta.priceCells.find((p: { source: { cell: string } }) => p.source.cell === "C10"), expectedFamilyCell);
+  const nights = (await pool.query(`SELECT stay_date::text AS day, price::text AS price, allotment
+    FROM inventory_daily JOIN rate_plans ON rate_plans.id=inventory_daily.rate_plan_id
+    WHERE rate_plans.room_id=$1 ORDER BY stay_date`, [room.id])).rows;
+  assert.deepEqual(nights, [
+    { day: "2027-01-01", price: "500.25", allotment: 3 }, { day: "2027-01-02", price: "500.25", allotment: 3 },
+    { day: "2027-01-03", price: "1000.00", allotment: 3 }, { day: "2027-01-04", price: "1000.00", allotment: 3 },
+  ], "answer applies to its exact range; valid 1000 stays, explicitly closed range is not written");
 });
-
-function answerValue(q: any): string {
-  if (q.code === "MISSING_DOUBLE_PRICE") return "500";
-  return "0";
-}
