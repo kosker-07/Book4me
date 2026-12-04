@@ -574,7 +574,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
-    const amountDigits = await applicableOfferDigits(client, before.hotel_id, offer.roomIds);
+    const amountDigits = await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
       if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits);
