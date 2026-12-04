@@ -9,7 +9,7 @@ import { authenticate, AuthedRequest, httpError, isPlatformWide, roles } from ".
 import { h } from "./admin-routes";
 import { tourAllowed } from "./tours";
 import {
-  assignDeparture, boardRows, changeStatus, collectGuideCash, departureOr404, guideCashBalance,
+  assignDeparture, boardRows, cancelBelowMin, changeStatus, collectGuideCash, departureOr404, guideCashBalance,
   mailSupplierSheet, outputRows, queuePickupNotice, recordHandover, sellVoucher, statusHistoryRows, voucherRows
 } from "./tour-ops";
 
@@ -73,6 +73,16 @@ tourOpsRouter.post("/api/tour-ops/departures/:id/status", ...access, h(async (re
   const result = await withTransaction(async client =>
     changeStatus(client, { departureId: id, owner: owner ?? gateOwner, status, note, actor: req.auth!.sub! }),
     owner ?? gateOwner);
+  res.json(result);
+}));
+
+/** S1-307: cancel a departure that sold below its minimum pax; the fee follows the uploader. */
+tourOpsRouter.post("/api/tour-ops/departures/:id/cancel-below-min", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, { ...(req.body || {}), ...(req.query || {}) });
+  await requireTourModule(req, owner);
+  const result = await withTransaction(async client =>
+    cancelBelowMin(client, { departureId: String(req.params.id), owner, actor: req.auth!.sub!,
+      note: text(req.body?.note, 500) }), owner);
   res.json(result);
 }));
 

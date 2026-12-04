@@ -20,7 +20,7 @@ export interface TourInput {
   name: string; region: string; kind: TourKind; durationMinutes: number;
   operatingDays: number[]; startTime: string | null; languages: string[];
   included: string; excluded: string; minPax: number; maxPax: number;
-  privateTour: boolean; specialOffer: boolean;
+  privateTour: boolean; specialOffer: boolean; belowMinFeePercent: number;
   periods: TourPeriodInput[]; pickups: TourPickupInput[]; cancellation: TourCancellationInput[];
 }
 export type FieldErrors = Record<string, string>;
@@ -78,6 +78,10 @@ export function parseTourInput(body: any): { value?: TourInput; fields: FieldErr
   if (maxPax === null || maxPax < 1 || maxPax > 500) fields.maxPax = "1..500";
   else if (minPax !== null && maxPax < minPax) fields.maxPax = "Not below minPax";
 
+  const belowMinFeePercent = num(src.belowMinFeePercent ?? 0);
+  if (belowMinFeePercent === null || belowMinFeePercent < 0 || belowMinFeePercent > 100)
+    fields.belowMinFeePercent = "0..100";
+
   const rawPeriods = Array.isArray(src.periods) ? src.periods : [];
   const periods: TourPeriodInput[] = [];
   if (!rawPeriods.length) fields.periods = "At least one price period";
@@ -131,7 +135,7 @@ export function parseTourInput(body: any): { value?: TourInput; fields: FieldErr
       name, region, kind: kind as TourKind, durationMinutes: durationMinutes!, operatingDays, startTime,
       languages, included: text(src.included).slice(0, 4000), excluded: text(src.excluded).slice(0, 4000),
       minPax: minPax!, maxPax: maxPax!, privateTour: src.privateTour === true, specialOffer: src.specialOffer === true,
-      periods, pickups, cancellation
+      belowMinFeePercent: belowMinFeePercent!, periods, pickups, cancellation
     }
   };
 }
@@ -140,10 +144,11 @@ export function parseTourInput(body: any): { value?: TourInput; fields: FieldErr
 export async function insertTour(client: PoolClient, ownerAgencyId: string, input: TourInput, actorId: string): Promise<string> {
   const { rows } = await client.query(
     `INSERT INTO tours(owner_agency_id,name,region,kind,duration_minutes,operating_days,start_time,languages,
-                       included,excluded,min_pax,max_pax,private_tour,special_offer)
-     VALUES($1,$2,$3,$4,$5,$6::int[],$7::time,$8::text[],$9,$10,$11,$12,$13,$14) RETURNING id`,
+                       included,excluded,min_pax,max_pax,private_tour,special_offer,below_min_fee_percent)
+     VALUES($1,$2,$3,$4,$5,$6::int[],$7::time,$8::text[],$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
     [ownerAgencyId, input.name, input.region, input.kind, input.durationMinutes, input.operatingDays, input.startTime,
-     input.languages, input.included, input.excluded, input.minPax, input.maxPax, input.privateTour, input.specialOffer]
+     input.languages, input.included, input.excluded, input.minPax, input.maxPax, input.privateTour, input.specialOffer,
+     input.belowMinFeePercent]
   );
   const id = rows[0].id as string;
   await writeChildren(client, id, input);
@@ -163,11 +168,11 @@ export async function updateTour(ownerAgencyId: string, tourId: string, input: T
     const { rowCount } = await client.query(
       `UPDATE tours SET name=$3, region=$4, kind=$5, duration_minutes=$6, operating_days=$7::int[], start_time=$8::time,
               languages=$9::text[], included=$10, excluded=$11, min_pax=$12, max_pax=$13, private_tour=$14,
-              special_offer=$15, updated_at=now()
+              special_offer=$15, below_min_fee_percent=$16, updated_at=now()
         WHERE id=$1 AND owner_agency_id=$2`,
       [tourId, ownerAgencyId, input.name, input.region, input.kind, input.durationMinutes, input.operatingDays,
        input.startTime, input.languages, input.included, input.excluded, input.minPax, input.maxPax,
-       input.privateTour, input.specialOffer]
+       input.privateTour, input.specialOffer, input.belowMinFeePercent]
     );
     if (!rowCount) throw httpError(404, "NOT_FOUND");
     await client.query("DELETE FROM tour_periods WHERE tour_id=$1", [tourId]);
@@ -202,7 +207,7 @@ export async function tourJson(db: Db, id: string) {
   const { rows } = await db.query(
     `SELECT t.id, t.owner_agency_id, t.name, t.region, t.kind, t.duration_minutes, t.operating_days, t.start_time,
             t.languages, t.included, t.excluded, t.min_pax, t.max_pax, t.private_tour, t.special_offer,
-            t.sale_open, t.active, t.created_at, t.updated_at,
+            t.below_min_fee_percent, t.sale_open, t.active, t.created_at, t.updated_at,
             COALESCE((SELECT json_agg(json_build_object('from', p.from_date, 'to', p.to_date, 'currency', p.currency,
                        'adult', p.adult_price, 'infant', p.infant_price, 'childBands', p.child_bands) ORDER BY p.from_date)
                       FROM tour_periods p WHERE p.tour_id = t.id), '[]'::json) AS periods,

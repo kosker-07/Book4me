@@ -127,6 +127,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
        JOIN tour_departures d ON d.tour_id = t.id AND d.depart_date = $1::date
        JOIN tour_periods p ON p.tour_id = t.id AND $1::date BETWEEN p.from_date AND p.to_date
       WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity
+        AND d.ops_status <> 'cancelled'
         AND $2 BETWEEN t.min_pax AND t.max_pax
         AND extract(isodow from $1::date)::int = ANY(t.operating_days)
         AND (t.owner_agency_id = $3 OR marketplace_applicable_margin(t.owner_agency_id, $3, NULL) IS NOT NULL)
@@ -186,12 +187,16 @@ export async function revalidateTourOffer(db: Db, scope: TourScope, facts: TourQ
   return offer;
 }
 
-/** Holds capacity with one conditional UPDATE; 0 rows means the departure is full or closed. */
+/** Holds capacity with one conditional UPDATE; 0 rows means the departure is full, closed or cancelled. */
 export async function holdTourSeats(client: Db, departureId: string, seats: number): Promise<void> {
   const { rowCount } = await client.query(
     `UPDATE tour_departures SET booked = booked + $2
-      WHERE id = $1 AND sale_open AND booked + $2 <= capacity`, [departureId, seats]);
-  if (!rowCount) throw httpError(409, "TOUR_SOLD_OUT");
+      WHERE id = $1 AND sale_open AND ops_status <> 'cancelled' AND booked + $2 <= capacity`, [departureId, seats]);
+  if (!rowCount) {
+    const dep = (await client.query("SELECT sale_open, ops_status FROM tour_departures WHERE id = $1", [departureId])).rows[0];
+    if (dep?.ops_status === "cancelled") throw httpError(409, "DEPARTURE_CANCELLED");
+    throw httpError(409, "TOUR_SOLD_OUT");
+  }
 }
 
 export async function releaseTourSeats(client: Db, departureId: string, seats: number): Promise<void> {
@@ -245,6 +250,38 @@ export async function createDeparture(ownerAgencyId: string, tourId: string, dat
 
 export interface TourBookingResult { bookingId: string; bookingNo: string; status: string; total: string; currency: string; fee: string | null }
 
+export interface CancelableTourBooking {
+  id: string; booking_no: string; status: string; total: string; currency: string;
+  departure_id: string; pax_adult: number; pax_child: number; pax_infant: number;
+}
+
+/**
+ * S1-307: the buyer cancel and the below-minimum cancel share one write. The percent comes from the
+ * caller: the booking's cancellation terms on a buyer cancel, the uploader's below-min condition on
+ * an operations cancel. Nothing is written when the booking already left a cancellable state.
+ */
+export async function cancelTourBookingWithFee(client: Db, b: CancelableTourBooking, opts: {
+  actorId: string; agencyId: string; feePercent: number; note: string;
+}) {
+  const current = String(b.status);
+  if (!["pending", "approved", "awaiting_credit_approval"].includes(current))
+    throw httpError(409, "BOOKING_NOT_CANCELLABLE", { status: current });
+  const currency = String(b.currency).trim();
+  const digits = CURRENCIES[currency]?.minorUnits ?? 2;
+  const totalMinor = Math.round(Number(b.total) * 10 ** digits);
+  const feeMinor = Math.round(totalMinor * opts.feePercent / 100);
+  const updated = await client.query(
+    "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id", [b.id, current]);
+  if (!updated.rows[0]) throw httpError(409, "BOOKING_NOT_CANCELLABLE");
+  await releaseTourSeats(client, b.departure_id, Number(b.pax_adult) + Number(b.pax_child) + Number(b.pax_infant));
+  await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,$2,'cancelled',$3,$4)",
+    [b.id, current, opts.actorId, opts.note]);
+  await audit(client, opts.actorId, opts.agencyId, "booking.cancelled", "booking", b.id,
+    { targetAgencyId: opts.agencyId, after: { feePercent: opts.feePercent, fee: formatMinor(feeMinor, digits), currency } });
+  return { id: b.id, bookingNo: b.booking_no, status: "cancelled", fee: formatMinor(feeMinor, digits),
+           feePercent: opts.feePercent, currency, total: String(b.total) };
+}
+
 /** Cancels a tour booking: fee per the uploader's terms, capacity released, ledger reversed by the trigger. */
 export async function cancelTourBooking(agencyId: string, bookingId: string, actorId: string) {
   return withTransaction(async (client) => {
@@ -257,19 +294,8 @@ export async function cancelTourBooking(agencyId: string, bookingId: string, act
     if (!["pending", "approved", "awaiting_credit_approval"].includes(b.status)) throw httpError(409, "BOOKING_NOT_CANCELLABLE", { status: b.status });
     const daysLeft = Math.ceil((Date.parse(b.tour_date + "T00:00:00Z") - Date.now()) / 86400000);
     const pct = cancellationFeePercent(b.cancellation_terms ?? [], daysLeft);
-    const digits = CURRENCIES[String(b.currency).trim()]?.minorUnits ?? 2;
-    const totalMinor = Math.round(Number(b.total) * 10 ** digits);
-    const feeMinor = Math.round(totalMinor * pct / 100);
-    const updated = await client.query(
-      "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id", [bookingId, b.status]);
-    if (!updated.rows[0]) throw httpError(409, "BOOKING_NOT_CANCELLABLE");
-    await releaseTourSeats(client, b.departure_id, Number(b.pax_adult) + Number(b.pax_child) + Number(b.pax_infant));
-    await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,$2,'cancelled',$3,$4)",
-      [bookingId, b.status, actorId, `Tour cancelled, fee ${pct}%`]);
-    await audit(client, actorId, agencyId, "booking.cancelled", "booking", bookingId,
-      { targetAgencyId: agencyId, after: { feePercent: pct, fee: formatMinor(feeMinor, digits), currency: String(b.currency).trim() } });
-    return { id: bookingId, bookingNo: b.booking_no, status: "cancelled", fee: formatMinor(feeMinor, digits),
-             feePercent: pct, currency: String(b.currency).trim(), total: String(b.total) };
+    return cancelTourBookingWithFee(client, b as CancelableTourBooking,
+      { actorId, agencyId, feePercent: pct, note: `Tour cancelled, fee ${pct}%` });
   }, agencyId);
 }
 
