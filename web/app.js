@@ -1416,10 +1416,16 @@ async function renderBookingDetail(id) {
       ),
     );
   const acts = el("div", { cls: "actions" });
-  acts.append(
-    btn("Voucher PDF", () => pdf(id, "voucher"), false, "voucher-button"),
-    btn("Proforma PDF", () => pdf(id, "proforma"), false, "proforma-button"),
-  );
+  const voucher = btn("Voucher PDF", () => { if (b.status === "approved") return pdf(id, "voucher"); }, false, "voucher-button");
+  voucher.disabled = b.status !== "approved";
+  acts.append(voucher);
+  if (voucher.disabled) {
+    const reason = node("span", t("booking.voucherUnavailable"), "muted");
+    reason.id = "voucher-unavailable";
+    voucher.setAttribute("aria-describedby", reason.id);
+    acts.append(reason);
+  }
+  acts.append(btn("Proforma PDF", () => pdf(id, "proforma"), false, "proforma-button"));
   if (isAgency()) {
     if (b.status === "draft")
       acts.append(
