@@ -138,13 +138,56 @@ test("S1-217a: the operator sees the AI cost line and total in the Giderler / AI
   assert.equal(costs.status, 200, costs.text);
   assert.equal(costs.body.items.length, 1, "the AI cost view lists the cost line");
   assert.ok(Math.abs(Number(costs.body.items[0].cost_eur) - cost) < 1e-9, "the line carries the cost in EUR");
-  assert.ok(Number(costs.body.totalEur) > 0, "the total is the sum of the cost lines");
+  assert.equal(costs.body.totalEur, cost.toFixed(2), "the total is the sum of the cost lines");
 
   const ledger = await request("GET", "/api/finance/ledger", tokens.admin);
   assert.equal(ledger.status, 200);
   const aiEntry = ledger.body.entries.find((e: any) => e.kind === "ai_cost");
   assert.ok(aiEntry, "the Giderler ledger shows the ai_cost entry");
   assert.deepEqual(aiEntry.lines.map((l: any) => l.partyKind).sort(), ["ai_provider_payable", "expense"]);
+});
+
+test("S1-217a: the complete filtered AI expense total includes rows beyond the 500 displayed", { skip }, async () => {
+  await login();
+  // Balanced ledger entries: 501 inside the requested period and one on each side outside it.
+  await pool.query(`WITH fixture AS (
+      SELECT '2032-02-29 23:59:59'::timestamp AS posted_at, 'in-range-' || n AS description, 1.25::numeric AS amount
+        FROM generate_series(1,501) AS n
+      UNION ALL SELECT '2032-02-27'::timestamp, 'earlier', 9::numeric
+      UNION ALL SELECT '2032-03-01'::timestamp, 'later', 20::numeric
+    ), inserted AS (
+      INSERT INTO ledger_entries(book_owner_id,kind,currency,description,posted_at)
+      SELECT NULL,'ai_cost','EUR',description,posted_at FROM fixture RETURNING id,description
+    )
+    INSERT INTO ledger_lines(entry_id,party_kind,party_agency_id,debit,credit)
+    SELECT i.id, p.kind, NULL, CASE WHEN p.kind='expense' THEN f.amount ELSE 0 END,
+      CASE WHEN p.kind='ai_provider_payable' THEN f.amount ELSE 0 END
+      FROM inserted i JOIN fixture f USING(description)
+      CROSS JOIN (VALUES ('expense'),('ai_provider_payable')) p(kind)`);
+  const costs = await request("GET", "/api/ai/costs?from=2032-02-28&to=2032-02-29", tokens.admin);
+  assert.equal(costs.status, 200, costs.text);
+  assert.equal(costs.body.items.length, 500);
+  assert.ok(costs.body.items.every((item: any) => item.description.startsWith("in-range-") &&
+    Number(item.cost_eur) === 1.25));
+  assert.equal(costs.body.totalEur, "626.25", "sum all 501 in-range expenses, not just the 500 displayed");
+  const empty = await request("GET", "/api/ai/costs?from=2032-03-02&to=2032-03-03", tokens.admin);
+  assert.equal(empty.status, 200, empty.text);
+  assert.deepEqual(empty.body, { items: [], totalEur: "0.00" });
+});
+
+test("S1-217a/b: AI cost filters validate calendar dates and do not change operator-only access", { skip }, async () => {
+  await login();
+  for (const query of ["from=2032-02-31","to=2031-02-29","from=0000-01-01",
+    "from=2032-03-01&to=2032-02-29","from=2032-02-28&from=2032-02-29"]) {
+    const result = await request("GET", "/api/ai/costs?" + query, tokens.admin);
+    assert.equal(result.status, 400, query + ": " + result.text);
+    assert.deepEqual(result.body, { error: "INVALID_INPUT" });
+  }
+  for (const token of [tokens.master, tokens.sub]) {
+    const denied = await request("GET", "/api/ai/costs?from=2032-02-28&to=2032-02-29", token);
+    assert.equal(denied.status, 404);
+    assert.deepEqual(denied.body, { error: "NOT_FOUND" });
+  }
 });
 
 test("S1-217b: master and sub agency users get no AI cost, model price or margin from any surface they can reach", { skip }, async () => {

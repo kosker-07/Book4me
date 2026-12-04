@@ -40,13 +40,17 @@ export interface CostScope { tenantId: string | null; from?: string; to?: string
 export async function listAiCosts(db: Db, scope: CostScope): Promise<{ items: any[]; totalEur: string }> {
   if (scope.tenantId !== null) throw new Error("OPERATOR_ONLY");
   const rows = (await db.query(
-    `SELECT e.id, e.posted_at, e.description, l.debit::text AS cost_eur
+    `SELECT e.id, e.posted_at, e.description, l.debit::text AS cost_eur,
+            round(sum(l.debit) OVER (), 2)::text AS period_total_eur
        FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
       WHERE e.kind = 'ai_cost' AND e.book_owner_id IS NULL AND l.debit > 0
         AND ($1::date IS NULL OR e.posted_at >= $1::date)
         AND ($2::date IS NULL OR e.posted_at < $2::date + interval '1 day')
-      ORDER BY e.posted_at DESC LIMIT 500`,
+      ORDER BY e.posted_at DESC, e.id DESC LIMIT 500`,
     [scope.from ?? null, scope.to ?? null])).rows;
-  const total = rows.reduce((sum, row) => sum + Number(row.cost_eur ?? 0), 0);
-  return { items: rows, totalEur: total.toFixed(2) };
+  // The SQL window is evaluated before LIMIT; decimal ledger amounts never pass through JS floating point.
+  return {
+    items: rows.map(({ period_total_eur: _periodTotal, ...item }) => item),
+    totalEur: rows[0]?.period_total_eur ?? "0.00",
+  };
 }
