@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { crc32 } from "node:zlib";
+import { entries } from "../../server/contract-import/grid-reader";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -13,6 +15,58 @@ process.env.SESSION_SECRET ||= "contract-import-integration-secret-at-least-32";
 let pool: any, server: Server, base: string, hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
 const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
+
+// Helper function to create a modified xlsx buffer with one blank double-price cell
+function createPeninsulaMissingDbl(): Buffer {
+  const zip = entries(PENINSULA);
+  const sheet1Xml = zip.get("xl/worksheets/sheet1.xml")?.toString() ?? "";
+  // Blank cell I122 which contains a per-person price (formula F122/2)
+  // This will trigger MISSING_DOUBLE_PRICE question
+  const modifiedXml = sheet1Xml.replace(
+    '<c r="I122" s="158"><f>F122/2</f><v>27.5</v></c>',
+    '<c r="I122" s="158"/>'
+  );
+  zip.set("xl/worksheets/sheet1.xml", Buffer.from(modifiedXml));
+  
+  // Create a new ZIP with stored (uncompressed) entries
+  const entriesArray: { name: string; data: Buffer }[] = [];
+  for (const [name, data] of zip) {
+    entriesArray.push({ name, data });
+  }
+  
+  const locals: Buffer[] = [], centrals: Buffer[] = [];
+  let offset = 0;
+  for (const e of entriesArray) {
+    const name = Buffer.from(e.name, "utf8");
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6);
+    local.writeUInt16LE(0, 8);                      // stored
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0, 12);
+    local.writeUInt32LE(crc32(e.data) >>> 0, 14);
+    local.writeUInt32LE(e.data.length, 18);
+    local.writeUInt32LE(e.data.length, 22);
+    locals.push(local);
+    centrals.push(Buffer.concat([Buffer.from([0x02, 0x00]), Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0x00, 0x00, 0x00])]));
+    offset += 30 + name.length + e.data.length;
+  }
+  
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(entriesArray.length, 8);
+  end.writeUInt16LE(entriesArray.length, 10);
+  end.writeUInt32LE(locals.reduce((a, b) => a + b.length, 0), 12);
+  end.writeUInt32LE(offset, 16);
+  end.writeUInt16LE(0, 20);
+  
+  return Buffer.concat([...locals, ...centrals, ...entriesArray.map(e => e.data), end]);
+}
+
+const PENINSULA_MISSING_DBL = createPeninsulaMissingDbl();
 
 async function call(method: string, p: string, token: string, body?: Buffer | object) {
   const isFile = Buffer.isBuffer(body);
@@ -184,3 +238,26 @@ test("X9 Sejour extra date range retains the primary price and allotment without
   }
   assert.equal(byDay.has("2022-04-08"), false, "extra range end must be inclusive, not extended");
 });
+
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
+  assert.equal(pre.status, 201);
+  const questions = pre.body.questions ?? [];
+  const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
+  assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question");
+
+  const answers = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers });
+  assert.equal(ok.status, 200, "answering MISSING_DOUBLE_PRICE should work: " + JSON.stringify(ok.body));
+  
+  const roomName = missingDoubleQ.room;
+  const allRooms = (await pool.query("SELECT id, name FROM rooms")).rows;
+  const room = allRooms.find((r: any) => r.name === roomName);
+  assert.ok(room, `the room ${roomName} should be written`);
+});
+
+function answerValue(q: any): string {
+  if (q.code === "MISSING_DOUBLE_PRICE") return "500";
+  return "0";
+}
