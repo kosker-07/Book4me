@@ -14,7 +14,7 @@ import { crmPipeline, crmReminders } from "./crm.js";
 import { customer360Panel, customer360Screen } from "./customer360.js";
 import { renderSupport, casesCard } from "./support.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
-import { contractImport } from "./contract-import.js";
+import { contractImport, contractRevisionPanel } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -3373,6 +3373,7 @@ async function renderContractDetail(id) {
   clear();
   view().append(
     card("Kontrat detayı", node("pre", JSON.stringify(data, null, 2))),
+    card(t("ci.revisionTitle"), contractRevisionPanel(id, data.name)),
   );
   for (const rule of data.nationalityRules || [])
     view().append(

@@ -8,7 +8,8 @@ import express, { Router } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
+import { h, ownedHotel, productParentAgencyId, productReaders, productWriters, uploadOwnerAgencyId } from "./admin-routes";
+import { compareContractRevision, type RevisionRate } from "./contract-import/revision-diff";
 import { validateRatePlanTerms } from "./validation";
 import { detectPriceAnomalies, type ComparablePrice, type PriceAnomaly } from "./contract-import/price-review";
 import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel, type GridSource } from "./contract-import/grid-reader";
@@ -228,6 +229,95 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
     priceAnomalies,
     unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
+}));
+
+
+const REVISION_TARGET_SQL = `SELECT c.hotel_id, h.owner_agency_id FROM hotel_contracts c
+  JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1`;
+
+// S1.41 §3: compare only. This is not the new-import endpoint and deliberately has no write path.
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...productReaders, raw, h(async (req, res) => {
+  const id = uuidParam(req), scope = await ownedHotel(pool, req, REVISION_TARGET_SQL, id);
+  const owner = scope.owner_agency_id;
+  const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (!file.length) throw httpError(400, "FILE_REQUIRED");
+  if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
+  const target = (await pool.query(`SELECT c.id, c.name, h.name AS hotel FROM hotel_contracts c
+    JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1 AND h.owner_agency_id = $2`, [id, owner])).rows[0];
+  if (!target) throw httpError(404, "NOT_FOUND");
+  const baseline = (await pool.query(`SELECT
+      COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id
+    FROM contract_imports i CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
+    WHERE i.owner_agency_id = $1 AND i.status = 'confirmed' AND j.hotel->>'contractId' = $2
+    ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as { plan?: HotelPlan; id: string } | undefined;
+  if (!baseline?.plan) throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
+  const previous = baseline.plan;
+  const ratePlans = (await pool.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
+      r.name, r.max_adults AS adults, r.max_children AS children, r.max_infants AS infants
+    FROM contract_rate_plans cp JOIN rate_plans p ON p.id = cp.rate_plan_id JOIN rooms r ON r.id = p.room_id
+    JOIN hotels h ON h.id = r.hotel_id
+    WHERE cp.contract_id = $1 AND h.owner_agency_id = $2 ORDER BY p.id LIMIT $3`, [id, owner, previous.rooms.length + 1])).rows;
+  const planned = previous.rooms.filter(room => room.dates.length);
+  const boardName = (previous.concept || "Contract rate").slice(0, 200);
+  const key = (name: string) => name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  const byRoom = new Map(planned.map(room => [key(room.name), room]));
+  if (!planned.length || ratePlans.length !== planned.length || byRoom.size !== planned.length ||
+    new Set(ratePlans.map(row => key(row.name))).size !== ratePlans.length ||
+    ratePlans.some(row => row.importId !== baseline.id || !byRoom.get(key(row.name))?.priceCells?.length ||
+      row.board_name !== boardName || String(row.currency).trim() !== previous.currency))
+    throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
+
+  const daily = (await pool.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
+      d.occupancy_prices AS occupancy
+    FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
+    JOIN rate_plans p ON p.id = d.rate_plan_id JOIN rooms r ON r.id = p.room_id JOIN hotels h ON h.id = r.hotel_id
+    WHERE cp.contract_id = $1 AND h.owner_agency_id = $2 LIMIT $3`, [id, owner, MAX_ROWS_PER_IMPORT + 1])).rows;
+  const byPlan = new Map<string, Map<string, typeof daily[number]>>();
+  for (const live of daily) {
+    const lookup = byPlan.get(live.rate_plan_id) ?? new Map();
+    lookup.set(live.day, live); byPlan.set(live.rate_plan_id, lookup);
+  }
+  const occupancy = (data: Record<string, number> | null) => JSON.stringify(Object.entries(data ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+  if (daily.length > MAX_ROWS_PER_IMPORT || ratePlans.some(row => {
+    const room = byRoom.get(key(row.name))!, days = byPlan.get(row.id);
+    return !days || days.size !== room.dates.length || room.dates.some((d, i) => {
+      const live = days.get(d);
+      return !live || live.amount !== room.prices[i] || occupancy(live.occupancy) !== occupancy(room.occupancy[i] ?? null);
+    });
+  })) throw httpError(409, "REVISION_LIVE_PRICE_DRIFT");
+
+  let grid, unread: unknown[] = [];
+  try {
+    grid = readGridPreview(file);
+    if (!grid.hotels.length || isSejourLayout(file)) {
+      const parsed = readContract(file);
+      if (parsed.hotels.length) { grid = contractToGrid(parsed); unread = parsed.hotels.flatMap(h => h.unread); }
+    }
+  } catch (e: any) {
+    if (e?.message === "FILE_TOO_LARGE") throw httpError(413, "FILE_TOO_LARGE");
+    if (e?.message === "NO_HOTELS_FOUND") throw httpError(400, "NO_HOTELS_FOUND");
+    throw httpError(400, "INVALID_XLSX");
+  }
+  if (grid.hotels.length !== 1 || key(grid.hotels[0]!.name) !== key(target.hotel))
+    throw httpError(400, "REVISION_HOTEL_MISMATCH");
+  const workbook = grid.hotels[0]!;
+  const next = planHotel(workbook);
+  if (rowCount([next]) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
+  const intoRows = (plan: HotelPlan): RevisionRate[] => plan.rooms.flatMap(room => (room.priceCells ?? []).map(cell => ({
+    ...cell, room: room.name, board: plan.concept, combination: cell.combination.label
+  })));
+  const before = intoRows(previous), after = intoRows(next);
+  if (!previous.concept || !next.concept || !before.length || !after.length)
+    throw httpError(409, "REVISION_BASELINE_UNVERIFIED", { unread, questions: workbook.questions ?? [] });
+  const capacities = ratePlans.flatMap(row => {
+    const proposed = next.rooms.find(room => key(room.name) === key(row.name))?.capacity;
+    if (!proposed) return [];
+    const current = { adults: row.adults, children: row.children, infants: row.infants };
+    return proposed.adults === current.adults && proposed.children === current.children && proposed.infants === current.infants
+      ? [] : [{ room: row.name, current, proposed }];
+  });
+  res.json({ contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
+    differences: compareContractRevision(before, after), capacities, unread, questions: workbook.questions ?? [], warnings: grid.warnings });
 }));
 
 contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
