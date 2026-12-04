@@ -124,6 +124,8 @@ try {
     await page.getByTestId("cancel-button").click();
     const notice = page.locator("#view .notice").first();
     await expect(notice).toContainText(cancellationPolicy ? "Girişe 7 gün kalana kadar ücretsiz iptal; sonrasında: 25%." : "İptal koşulları mevcut değil.");
+    if (!cancellationPolicy) await expect(notice.locator("p.muted")).toHaveText("İptal koşulları mevcut değil.");
+    else await expect(notice.locator("p.muted")).toHaveCount(0);
     expect(cancelRequests).toHaveLength(0);
     await notice.getByRole("button",{name:"Vazgeç",exact:true}).click();
     expect(cancelRequests).toHaveLength(0);
