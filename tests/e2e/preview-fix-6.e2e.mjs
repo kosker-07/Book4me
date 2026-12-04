@@ -34,7 +34,7 @@ const today = () => base.map(([name, category, board, total, days], i) => ({
 const future = () => today().map((o, i) => ({ ...o, boardCode: ["AI", "HB", "AI", "BB", "BB", "HB", "BB", "HB"][i], freeCancellation: i % 2 === 0, amenities: ["wifi", "pool", "beach", "spa", "parking", "kidsclub", "fitness", "restaurant"].slice(0, 2 + (i % 7)), distanceKm: { centre: 1 + i, airport: null } }));
 
 let browser;
-async function open({ offers, locale = "en-US", width = 1440, height = 900, requests }) {
+async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [] }) {
   const page = await browser.newPage({ viewport: { width, height }, locale });
   const lang = locale.slice(0, 2);
   await page.route("**/api/**", route => {
@@ -43,7 +43,8 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900, requ
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
-    const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status:"pending",total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
+    const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status,total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
+    if (pathname === "/api/agency/bookings/b1/voucher") { voucherRequests.push(pathname); return route.fulfill({body:"%PDF-1.4",contentType:"application/pdf"}); }
     if (pathname === "/api/agency/bookings/b1") return route.fulfill({json:booking});
     if (pathname === "/api/agency/bookings") return route.fulfill({json:{items:[booking]}});
     if (pathname === "/api/agency/searches") return route.fulfill({ json: { results: offers, pagination: { page: 1, limit: 50, total: offers.length, hasMore: false } } });
@@ -89,6 +90,23 @@ try {
     await expect(page.locator("#view")).toContainText(price);
     await page.close();
   }
+  for (const locale of ["tr-TR","en-US","ar-SA","ru-RU"]) {
+    const voucherRequests = [];
+    const page = await open({offers:today().slice(0,1),locale,requests:[],voucherRequests});
+    await gotoReady(page, origin + "/?page=booking-detail&id=b1");
+    const voucher = page.getByTestId("voucher-button");
+    await expect(voucher).toBeDisabled();
+    await expect(page.getByTestId("proforma-button")).toBeEnabled();
+    await expect(page.locator("#voucher-unavailable")).toHaveText({"tr-TR":"Voucher yalnızca onaylı rezervasyonda alınabilir.","en-US":"Voucher is available only for approved bookings.","ar-SA":"القسيمة متاحة فقط للحجوزات المؤكدة.","ru-RU":"Ваучер доступен только для подтверждённых бронирований."}[locale]);
+    await voucher.evaluate(b=>b.click());
+    expect(voucherRequests).toHaveLength(0);
+    await page.close();
+  }
+  const approved = await open({offers:today().slice(0,1),requests:[],status:"approved"});
+  await gotoReady(approved, origin + "/?page=booking-detail&id=b1");
+  await expect(approved.getByTestId("voucher-button")).toBeEnabled();
+  await expect(approved.locator("#voucher-unavailable")).toHaveCount(0);
+  await approved.close();
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
