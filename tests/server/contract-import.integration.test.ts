@@ -239,7 +239,7 @@ test("X9 Sejour extra date range retains the primary price and allotment without
   assert.equal(byDay.has("2022-04-08"), false, "extra range end must be inclusive, not extended");
 });
 
-test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip }, async () => {
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
   assert.equal(pre.status, 201);
   const questions = pre.body.questions ?? [];
