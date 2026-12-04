@@ -22,3 +22,13 @@ test("S1.41 exact approved room rate can be the reference without any peer rooms
   const a = detectPriceAnomalies([plan(["A",cell(200,"B7")])], previous);
   assert.deepEqual(a.map(x=>[x.method,x.reference,x.deviationPercent]), [["approved",1000,-80]]);
 });
+
+test("S1.41 a difference of exactly 10% either way requires the second approval", () => {
+  const previous = new Map([[0,[{ room: "A", cell: cell(1000,"B8") }]]]);
+  const result = (amount: number) => detectPriceAnomalies([plan(["A",cell(amount,"B7")])], previous).map(a=>a.deviationPercent);
+  assert.deepEqual(result(900), [-10]);
+  assert.deepEqual(result(1100), [10]);
+  assert.deepEqual(result(900.01), []);
+  assert.deepEqual(result(1099.99), []);
+  assert.deepEqual(result(1000), []);
+});

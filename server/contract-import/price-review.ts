@@ -57,7 +57,10 @@ export function detectPriceAnomalies(plans: HotelPlan[], previous: ReadonlyMap<n
           if (Math.max(...values) > Math.min(...values) * 1.5) continue;
         }
         const reference = median(examples.map(r => Number(r.cell.amount)));
-        if (price > reference * 0.5 && price < reference * 2) continue;
+        // Double cents represent both normal prices and a median ending in half a cent exactly.
+        const priceInHalfCents = Math.round(price * 100) * 2;
+        const referenceInHalfCents = Math.round(reference * 200);
+        if (Math.abs(priceInHalfCents - referenceInHalfCents) * 10 < referenceInHalfCents) continue;
         out.push({ hotelIndex, hotel: hotel.name, room: item.room, price: item.cell, reference, method,
           deviationPercent: Math.round((price / reference - 1) * 10_000)/100, examples: examples.slice(0, 5) });
       }
