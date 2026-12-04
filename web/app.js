@@ -1525,10 +1525,12 @@ async function cancelBooking(id) {
     ["nights", "percent"].includes(c.penaltyType) && Number.isFinite(c.penaltyValue) && c.penaltyValue >= 0;
   const terms = valid ? tf("booking.cancelTerms", { days: c.freeUntilDays, fee: c.penaltyType === "percent" ? c.penaltyValue + "%" : tf("booking.cancelNights", { n: c.penaltyValue }) }) : t("booking.cancelTermsUnavailable");
   askInline(t("booking.cancelConfirm") + " " + terms, async () => {
-    await api("/api/agency/bookings/" + id + "/cancel", {
-      method: "POST",
-      body: {},
-    });
+    try {
+      await api("/api/agency/bookings/" + id + "/cancel", { method: "POST", body: {} });
+    } catch (error) {
+      message(error.serverMessage || errText(error));
+      return;
+    }
     await bookingDetail(id);
     message(t("booking.cancelSuccess"));
   });
