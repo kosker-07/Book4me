@@ -48,6 +48,7 @@ import { tourOps } from "./tour-ops.js";
 import { attachTourSearch } from "./tour-search.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
+import { countryMultiPicker } from "./country-picker.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -2971,7 +2972,9 @@ function editor(
   for (const spec of fields) {
     const [label, name, type = "text", value = "", opts] = spec;
     form.append(
-      type === "select"
+      type === "countries"
+        ? countryMultiPicker({ label, name, value })
+        : type === "select"
         ? selectField(label, name, value.options, value.selected)
         : field(label, name, type, value, undefined, opts),
     );
@@ -3769,50 +3772,16 @@ async function renderContractDetail(id) {
 }
 async function markets() {
   const data = await api("/api/admin/market-groups");
+  const labels = {tr:"Ülkeler",en:"Countries",ar:"الدول",ru:"Страны"};
+  const label = labels[getLanguage()] || labels.en;
   for (const x of data.items || []) {
-    view().append(
-      editor(
-        x.name + " · ülkeleri düzenle",
-        "/api/admin/market-groups/" + x.id + "/countries",
-        "PUT",
-        [
-          [
-            t("l10n.countryCodesCommaSeparated"),
-            "countries",
-            "text",
-            (x.countries || []).join(","),
-          ],
-        ],
-        () => go("markets"),
-        (raw) => ({
-          countries: raw.countries
-            .split(",")
-            .map((s) => s.trim().toUpperCase())
-            .filter(Boolean),
-        }),
-      ),
-    );
+    view().append(editor(x.name, "/api/admin/market-groups/" + x.id + "/countries", "PUT",
+      [[label, "countries", "countries", x.countries || []]],
+      () => go("markets"), raw => ({countries: JSON.parse(raw.countries)})));
   }
-  view().append(
-    editor(
-      t("l10n.newMarketGroup"),
-      "/api/admin/market-groups",
-      "POST",
-      [
-        ["Kod", "code"],
-        ["Ad", "name"],
-        [t("l10n.countryCodesCommaSeparated"), "countries"],
-      ],
-      () => go("markets"),
-      (raw) => ({
-        ...raw,
-        countries: raw.countries
-          .split(",")
-          .map((s) => s.trim().toUpperCase())
-          .filter(Boolean),
-      }),
-    ),
-  );
+  view().append(editor(t("l10n.newMarketGroup"), "/api/admin/market-groups", "POST",
+    [["Kod", "code"], ["Ad", "name"], [label, "countries", "countries", []]],
+    () => go("markets"), raw => ({...raw, countries: JSON.parse(raw.countries)})));
 }
 // UI-COMPACT-1 widened (#1412, owner 29 Nov 01:46: "3 kelime için koca satırlar; hepsini minimize et"; S1.30 §4.3-4.4, S1-323): currencies are ONE compact
 // table (code, name, status, latest EUR rate, source, action) with search, a status filter, paging and Download; adding a rate stays one small form.
