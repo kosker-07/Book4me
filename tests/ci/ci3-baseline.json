@@ -2330,7 +2330,7 @@
   },
   {
     "id": "M418",
-    "what": "S1-379b a number answer is a plain unsigned amount, never a negative or a formula",
+    "what": "S1-379b a number answer takes a sign again (negative amount)",
     "expect": ["S1-379b"],
     "tests": ["tests/server/contract-formats.integration.test.ts"],
     "edits": [
