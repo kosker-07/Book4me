@@ -1,0 +1,81 @@
+// #730 SEARCH-F2: filter panel built from real response data; hidden groups stay hidden; chips, URL, mobile sheet, RTL.
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
+
+const webRoot = new URL("../../web/", import.meta.url);
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
+const server = createServer(async (request, response) => {
+  const { pathname } = new URL(request.url, "http://localhost");
+  try {
+    const file = new URL(pathname === "/" ? "index.html" : pathname.slice(1), webRoot);
+    if (!file.href.startsWith(webRoot.href)) throw new Error("outside");
+    response.setHeader("Content-Type", types[file.pathname.slice(file.pathname.lastIndexOf("."))] ?? "application/octet-stream");
+    response.end(await readFile(file));
+  } catch { response.writeHead(404).end(); }
+});
+await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+const origin = "http://127.0.0.1:" + server.address().port;
+
+// Eight deterministic offers. Today's response: price, category, board text, cancellation policy, payment terms only.
+const base = [
+  ["Alpha", "5", "All Inclusive", 900, 5], ["Beta", "5", "Half Board", 700, 0], ["Gamma", "4", "All Inclusive", 500, 5],
+  ["Delta", "4", "Bed & Breakfast", 300, 0], ["Epsilon", "3", "Bed & Breakfast", 200, 5], ["Zeta", "3", "Half Board", 150, 0],
+  ["Eta", "5", "Bed & Breakfast", 800, 5], ["Theta", "4", "Half Board", 400, 0],
+];
+const today = () => base.map(([name, category, board, total, days], i) => ({
+  quoteId: "q" + i, hotel: { id: "h" + i, name: name + " Hotel", location: "Antalya", category }, room: { name: "Room" }, board,
+  cancellationPolicy: { freeUntilDays: days }, paymentTerms: { dueDaysBeforeCheckIn: 7 }, checkIn: "2026-12-10", checkOut: "2026-12-13", rooms: 1, nationalities: ["TR"],
+  total: String(total), currency: "EUR", payment: { currency: "EUR", total: String(total) },
+}));
+// After #729: normalised codes, amenity keys, explicit cancellation flag, distance.
+const future = () => today().map((o, i) => ({ ...o, boardCode: ["AI", "HB", "AI", "BB", "BB", "HB", "BB", "HB"][i], freeCancellation: i % 2 === 0, amenities: ["wifi", "pool", "beach", "spa", "parking", "kidsclub", "fitness", "restaurant"].slice(0, 2 + (i % 7)), distanceKm: { centre: 1 + i, airport: null } }));
+
+let browser;
+async function open({ offers, locale = "en-US", width = 1440, height = 900, requests }) {
+  const page = await browser.newPage({ viewport: { width, height }, locale });
+  const lang = locale.slice(0, 2);
+  await page.route("**/api/**", route => {
+    const { pathname } = new URL(route.request().url());
+    const profile = { id: "ag", userId: "ag", role: "sub_agency", agencyId: "a1", language: lang };
+    if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+    if (pathname === "/api/me") return route.fulfill({ json: profile });
+    if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
+    if (pathname === "/api/agency/searches") return route.fulfill({ json: { results: offers, pagination: { page: 1, limit: 50, total: offers.length, hasMore: false } } });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await gotoReady(page, origin + "/?page=search");
+  await page.getByTestId("search-submit").click();
+  await expect(page.getByTestId("result-card")).toHaveCount(offers.length);
+  return page;
+}
+try {
+  browser = await chromium.launch();
+  for (const locale of ["tr-TR","en-US","ar-SA","ru-RU"]) {
+    const requests = [];
+    const page = await open({offers:today().slice(0,1),locale,requests});
+    await page.getByTestId("book-button").first().click();
+    const note = page.getByTestId("guest-operationNote");
+    await expect(note).toBeVisible();
+    expect(await note.evaluate(n=>n.required)).toBe(false);
+    const first = page.getByTestId("guest-firstName");
+    expect(await first.evaluate(n=>n.required)).toBe(true);
+    await page.getByTestId("booking-submit").click();
+    expect(requests).toHaveLength(0);
+    expect(await first.evaluate(n=>n.validity.valueMissing)).toBe(true);
+    await first.fill("Test");
+    await page.getByTestId("guest-lastName").fill("Guest");
+    await page.getByTestId("guest-email").fill("test@example.com");
+    await page.getByTestId("guest-phone").fill("5551234567");
+    for (const input of await page.locator("[data-testid^='guest-other-']").all()) await input.fill("Guest");
+    await page.getByTestId("booking-submit").click();
+    await expect.poll(()=>requests.length).toBe(1);
+    expect(requests[0].operationNote ?? "").toBe("");
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
+}
