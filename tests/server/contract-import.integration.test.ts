@@ -661,6 +661,15 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   assert.equal(second.status,200,JSON.stringify(second.body));
   assert.equal(second.body.applied,false);
   assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1000.00"}]);
+  const savedTerms=(await pool.query(`SELECT p.cancellation_policy FROM rate_plans p JOIN contract_rate_plans cp ON cp.rate_plan_id=p.id
+    WHERE cp.contract_id=$1`,[id])).rows[0].cancellation_policy;
+  await pool.query(`UPDATE rate_plans SET cancellation_policy=jsonb_set(cancellation_policy,'{freeUntilDays}',to_jsonb(CASE WHEN (cancellation_policy->>'freeUntilDays')::int=14 THEN 15 ELSE 14 END))
+    WHERE id IN (SELECT rate_plan_id FROM contract_rate_plans WHERE contract_id=$1)`,[id]);
+  const termsChanged=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(termsChanged.status,409);
+  assert.equal(termsChanged.body.error,"REVISION_PREVIEW_STALE");
+  await pool.query(`UPDATE rate_plans SET cancellation_policy=$2::jsonb WHERE id IN
+    (SELECT rate_plan_id FROM contract_rate_plans WHERE contract_id=$1)`,[id,JSON.stringify(savedTerms)]);
   const done=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
   assert.equal(done.status,200,JSON.stringify(done.body));
   assert.equal(done.body.updatedNights,3);
@@ -669,7 +678,10 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   assert.equal(repeated.status,200,JSON.stringify(repeated.body));
   assert.deepEqual(repeated.body.differences,[]);
   const replay=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
-  assert.equal(replay.status,404);
+  assert.equal(replay.status,200);
+  assert.equal(replay.body.replayed,true);
+  assert.equal(replay.body.versionId,done.body.versionId);
+  assert.equal(replay.body.updatedNights,3);
   const originalStored=await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[review.revisionId]);
   assert.deepEqual(originalStored.rows[0].workbook,revision);
 });

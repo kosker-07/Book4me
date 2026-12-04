@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import type { RevisionDifference, RevisionRate } from "./revision-diff";
 
 export type RevisionApprovalSnapshot = {
-  contractId: string; workbookHash: string; differences: readonly RevisionDifference[]; unresolvedCount: number;
+  contractId: string; workbookHash: string; baselineIdentity?: string;
+  differences: readonly RevisionDifference[]; unresolvedCount: number;
 };
 export type RevisionPriceChange = { rowId: string; before: RevisionRate; after: RevisionRate };
 type RevisionReviewError =
@@ -16,7 +17,7 @@ const fields = (v: RevisionRate) => [v.room, v.board, v.from, v.to, v.combinatio
 const side = (rows: readonly RevisionRate[]) => rows.map(v => JSON.stringify(fields(v))).sort();
 export const identifyRevisionChange = (row: RevisionDifference) => hash([row.kind, side(row.system), side(row.workbook)]);
 export const revisionPreviewVersion = (snapshot: RevisionApprovalSnapshot) => {
-  return hash([snapshot.contractId, snapshot.workbookHash, snapshot.unresolvedCount, snapshot.differences.map(identifyRevisionChange).sort()]);
+  return hash([snapshot.contractId, snapshot.workbookHash, snapshot.baselineIdentity ?? null, snapshot.unresolvedCount, snapshot.differences.map(identifyRevisionChange).sort()]);
 };
 
 export const revisionSelectionVersion = (snapshot: RevisionApprovalSnapshot, selectedRowIds: readonly string[]) =>

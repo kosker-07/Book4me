@@ -20,7 +20,7 @@ test("S1-448 old approved version remains intact; new history keeps the revised 
 });
 test("S1-448 archive must own original bytes and still map every rate plan before succeeding",async()=>{
   const data={reviewId:"review",ownerAgencyId:"owner",contractId:"contract",hotelId:"hotel",version:"expected",
-    projected:projectApprovedRevision(before,[selected]),changes:[selected],priorImportId:"prior",ratePlanIds:["room"]};
+    projected:projectApprovedRevision(before,[selected]),changes:[selected],priorImportId:"prior",ratePlanIds:["room"],updatedNights:2};
   const db = (counts:number[]) => ({
     query:async(sql:string,params:unknown[])=>{if(counts.length===2){assert.match(sql,/contract_import_originals/);assert.deepEqual(params.slice(0,4),["review","owner","contract","expected"]);}
       return {rowCount:counts.shift()??0};}

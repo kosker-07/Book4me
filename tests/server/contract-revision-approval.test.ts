@@ -48,3 +48,9 @@ test("S1.41 at least 10% change needs a separately recorded approval for these e
   assert.deepEqual(planApprovedRevision(combined, {...approve(combined,selected), verifiedSecondApproval:approve(combined).verifiedSecondApproval}),
     {ok:false,error:"REVISION_PRICE_REVIEW_REQUIRED"});
 });
+
+test("S1.41 even identical visible price rows cannot reuse an approval for a changed baseline",()=>{
+  const old={...make(),baselineIdentity:"original conditions"};
+  const now={...old,baselineIdentity:"new cancellation terms"};
+  assert.deepEqual(planApprovedRevision(now,approve(old)),{ok:false,error:"REVISION_PREVIEW_STALE"});
+});

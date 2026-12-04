@@ -46,7 +46,7 @@ export function projectApprovedRevision(previous: HotelPlan, changes: readonly R
 // Existing import history is append-only; the new record must already own the original Excel bytes.
 export async function finalizeApprovedRevisionVersion(db: Pick<PoolClient,"query">, input: {
   reviewId: string; ownerAgencyId: string; contractId: string; hotelId: string; version: string; projected: HotelPlan;
-  changes: readonly RevisionPriceChange[]; priorImportId: string; ratePlanIds: readonly string[];
+  changes: readonly RevisionPriceChange[]; priorImportId: string; ratePlanIds: readonly string[]; updatedNights: number;
 }) {
   const claimed = await db.query(`UPDATE contract_imports AS i SET status='confirmed', confirmed_at=now(),
       preview=i.preview || jsonb_build_object('approvedPlans',$5::jsonb),
@@ -57,7 +57,7 @@ export async function finalizeApprovedRevisionVersion(db: Pick<PoolClient,"query
       AND EXISTS (SELECT 1 FROM contract_import_originals o WHERE o.import_id=i.id)`,
     [input.reviewId,input.ownerAgencyId,input.contractId,input.version,JSON.stringify([input.projected]),
       JSON.stringify({hotels:[{index:0,name:input.projected.name,hotelId:input.hotelId,contractId:input.contractId}],changes:input.changes,
-        previousVersion:input.priorImportId})]);
+        previousVersion:input.priorImportId,updatedNights:input.updatedNights})]);
   if (claimed.rowCount!==1) throw new ExcelRevisionStopped("REVISION_ARCHIVE_UNAVAILABLE");
   const entries=input.projected.rooms.filter(r=>r.dates.length).map(r=>({name:r.name,price_cells:r.priceCells??[],occupancy:r.occupancyPrices}));
   const plans = await db.query(`UPDATE rate_plans AS p SET import_meta = p.import_meta ||

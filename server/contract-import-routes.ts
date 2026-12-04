@@ -288,7 +288,7 @@ function revalidateRevisionBaseline(cached:ArchivedPlan):HotelPlan {
 async function readRevisionComparison(db: { query: import("pg").PoolClient["query"] }, id: string, owner: string, file: Buffer) {
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
-  const target = (await db.query(`SELECT c.id, c.name, h.name AS hotel FROM hotel_contracts c
+  const target = (await db.query(`SELECT c.id, c.name, c.status, h.name AS hotel FROM hotel_contracts c
     JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1 AND h.owner_agency_id = $2`, [id, owner])).rows[0];
   if (!target) throw httpError(404, "NOT_FOUND");
   const baseline = (await db.query(`SELECT
@@ -301,7 +301,7 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as ArchivedPlan | undefined;
   if (!baseline?.plan) throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
   const previous = revalidateRevisionBaseline(baseline);
-  const ratePlans = (await db.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
+  const ratePlans = (await db.query(`SELECT p.id, p.board_name, p.currency, p.active, p.cancellation_policy, p.payment_terms, p.import_meta->>'importId' AS "importId",
       r.name, r.max_adults AS adults, r.max_children AS children, r.max_infants AS infants
     FROM contract_rate_plans cp JOIN rate_plans p ON p.id = cp.rate_plan_id JOIN rooms r ON r.id = p.room_id
     JOIN hotels h ON h.id = r.hotel_id
@@ -317,7 +317,7 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
 
   const daily = (await db.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
-      d.occupancy_prices AS occupancy
+      d.occupancy_prices AS occupancy, d.allotment,d.min_stay,d.release_days
     FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
     JOIN rate_plans p ON p.id = d.rate_plan_id JOIN rooms r ON r.id = p.room_id JOIN hotels h ON h.id = r.hotel_id
     WHERE cp.contract_id = $1 AND h.owner_agency_id = $2 LIMIT $3`, [id, owner, MAX_ROWS_PER_IMPORT + 1])).rows;
@@ -361,7 +361,15 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     date: n.day, price: n.amount, occupancy: n.occupancy,
     sourceRates:(byRoom.get(key(rate.name))?.priceCells??[]).map(cell=>({...cell,room:rate.name,board:rate.board_name,combination:cell.combination.label})),
   })));
-  const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"), differences,
+  // Bind the human review to prices and terms in the authoritative version, not merely the visible diff.
+  // Reservation counters are intentionally excluded: a new reservation does not redefine the approved tariff.
+  const fingerprint=createHash("sha256");
+  fingerprint.update(JSON.stringify([baseline.id,target.status,ratePlans.map(p=>[p.id,p.board_name,p.currency,p.active,
+    p.cancellation_policy,p.payment_terms,p.adults,p.children,p.infants])])+"\n");
+  for(const n of [...daily].sort((a,b)=>a.rate_plan_id.localeCompare(b.rate_plan_id)||a.day.localeCompare(b.day)))
+    fingerprint.update(JSON.stringify([n.rate_plan_id,n.day,n.amount,occupancy(n.occupancy),n.allotment,n.min_stay,n.release_days])+"\n");
+  const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"),
+    baselineIdentity:fingerprint.digest("hex"),differences,
     unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };
   return { snapshot, previous, inventory, priorImportId: baseline.id, expectedRatePlans: ratePlans.map(r => r.id),
     response: { contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
@@ -457,7 +465,23 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-apply", ...pr
     if (!result) throw httpError(404,"REVISION_NOT_FOUND");
     return result;
   };
-  const before=await load(pool);
+  // Exact retry of a committed approval must not write the same nights or create a new audit version.
+  const completed = async () => {
+    const row=(await pool.query(`SELECT result->>'updatedNights' AS "updatedNights" FROM contract_imports
+      WHERE id=$1 AND owner_agency_id=$2 AND status='confirmed' AND preview->>'kind'='target-contract-revision'
+        AND preview->>'targetContractId'=$3 AND preview->>'version'=$4`,[input.revisionId,scope.ownerAgencyId,id,input.version])).rows[0];
+    const count=Number(row?.updatedNights);
+    return Number.isSafeInteger(count)&&count>0 ? {contractId:id,versionId:input.revisionId,updatedNights:count,replayed:true} : null;
+  };
+  const prior=await completed();
+  if(prior){res.json(prior);return;}
+  let before: Awaited<ReturnType<typeof load>>;
+  try { before=await load(pool); }
+  catch(e){
+    const retry=await completed();
+    if(retry){res.json(retry);return;}
+    throw e;
+  }
   if (!Array.isArray(before.preview.selectedRowIds)) throw httpError(409,"REVISION_SELECTION_INVALID");
   const selectedRowIds: string[] = before.preview.selectedRowIds;
   let compared: Awaited<ReturnType<typeof readRevisionComparison>> | null = null;
@@ -480,7 +504,7 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-apply", ...pr
         const result = await finalizeApprovedRevisionVersion(client,{
           reviewId:input.revisionId,ownerAgencyId:scope.ownerAgencyId,contractId:id,hotelId:scope.hotelId,version:input.version,
           priorImportId:compared.priorImportId,ratePlanIds:compared.expectedRatePlans,
-          projected:projectApprovedRevision(compared.previous,data.changes),changes:data.changes,
+          projected:projectApprovedRevision(compared.previous,data.changes),changes:data.changes,updatedNights:data.updatedNights,
         });
         await audit(client,scope.actorId,scope.ownerAgencyId,"contract.revision.applied","hotel_contract",id,
           {targetAgencyId:scope.ownerAgencyId,after:{revisionId:result.versionId,updatedNights:data.updatedNights,changes:data.changes}});
@@ -489,6 +513,8 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-apply", ...pr
     },scope,{approve:true,contractId:id,previewVersion:input.version,selectedRowIds});
     res.json({...applied,contractId:id});
   } catch(e: any) {
+    const retry=await completed();
+    if(retry){res.json(retry);return;}
     if (e instanceof ExcelRevisionStopped) throw httpError(409,e.code);
     if (e?.code==="23505") throw httpError(409,"REVISION_FILE_ALREADY_APPLIED");
     throw e;
