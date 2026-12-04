@@ -18,7 +18,6 @@ import { isCalendarDate, UUID_RE, validateRatePlanTerms } from "./validation";
 import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
 import { contractHealth } from "./contract-health";
-import { testClockDateStr } from "./test-clock";
 import { parseMinor } from "./pricing";
 import { invalidateFreshRatesCache } from "./fx";
 
@@ -178,12 +177,10 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(
 }));
 
 // Read-only contract health: per-contract findings.
-// Server-owned date only (private test clock in tests); no caller-controlled ?businessDate= override.
 contractRouter.get("/api/admin/contracts/:id/health", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
-  const businessDate = testClockDateStr();
-  res.json(await contractHealth(pool, id, businessDate));
+  res.json(await contractHealth(pool, id));
 }));
 
 // Contract health aggregated across all contracts of a hotel.
@@ -192,9 +189,8 @@ contractRouter.get("/api/admin/hotels/:id/contract-health", ...productReaders, h
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const contracts = (await pool.query("SELECT id FROM hotel_contracts WHERE hotel_id = $1 ORDER BY id", [hotelId])).rows;
   const findings: unknown[] = [];
-  const businessDate = testClockDateStr();
   for (const c of contracts) {
-    const r = await contractHealth(pool, c.id, businessDate);
+    const r = await contractHealth(pool, c.id);
     findings.push(...r.findings);
   }
   res.json({ findings });
