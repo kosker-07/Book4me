@@ -79,12 +79,14 @@ function showPreview(ctx,root,data){
   const terms=termsForm();
   const anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
   let reviewRequired=data.priceReview?.state==='required';
+  let reviewed=data.priceReview?.state==='approved';
   const review=node('div');
   const approve=btn(t('ci.approvePriceReview'),async()=>{
     approve.disabled=true;
     try{
       await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{approve:true}});
       reviewRequired=false;
+      reviewed=true;
       approve.hidden=true;
       message('');
       save.click();
@@ -105,7 +107,13 @@ function showPreview(ctx,root,data){
     review.append(list,approve);
   }
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
-    save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
+    save.disabled=true;try{
+      if(!reviewed && anomalies.some(a=>hotels.includes(a.hotelIndex))){
+        const request=await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{request:true}});
+        reviewed=request.priceReview?.state==='approved';
+        if(!reviewed){reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));return}
+      }
+      const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
       const result=done(r);result.append(originalLink(data.importId));root.replaceChildren(card(t('ci.saved'),result));message('')}catch(e){
       if(e.code==='CONTRACT_PRICE_REVIEW_REQUIRED'||e.message==='CONTRACT_PRICE_REVIEW_REQUIRED'){
         reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));

@@ -313,7 +313,24 @@ contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (r
 // Deliberately separate from ordinary import confirmation. Never creates sales rows.
 contractImportRouter.post("/api/contracts/import/:id/price-review", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req);
-  if (req.body?.approve !== true) throw httpError(400, "PRICE_REVIEW_APPROVAL_REQUIRED");
+  // The browser opens review as its normal next step rather than forcing a conflict response.
+  // Direct ordinary confirmation still refuses writes until the separate approval exists.
+  if (req.body?.request === true && req.body?.approve !== true) {
+    const imp = (await pool.query(
+      `UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}',
+          COALESCE(preview->'priceReview', '{"state":"required"}'::jsonb))
+        WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
+          AND jsonb_array_length(COALESCE(preview->'priceAnomalies', '[]'::jsonb)) > 0
+        RETURNING preview->'priceReview' AS review`, [id, owner])).rows[0];
+    if (!imp) {
+      const scoped = await pool.query("SELECT id FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner]);
+      if (!scoped.rowCount) throw httpError(404, "IMPORT_NOT_FOUND");
+      throw httpError(409, "PRICE_REVIEW_NOT_REQUESTED");
+    }
+    res.json({ priceReview: imp.review });
+    return;
+  }
+  if (req.body?.approve !== true || req.body?.request === true) throw httpError(400, "PRICE_REVIEW_APPROVAL_REQUIRED");
   const review = await withTransaction(async client => {
     const decision = { state: "approved", approvedBy: req.auth!.sub, approvedAt: new Date().toISOString() };
     const changed = (await client.query(
