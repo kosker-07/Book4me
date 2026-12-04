@@ -186,7 +186,7 @@ try {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.close();
   }
-  for(const [locale,payable,expense,range,previous] of [["en-US","AI provider payable","Expense","Date range","Previous month"],["tr-TR","Yapay zekâ sağlayıcısına borç","Gider","Tarih aralığı","Önceki ay"]]){
+  for(const [locale,payable,expense,range,previous] of [["en-US","AI provider payable","Expense","Select start date","Previous month"],["tr-TR","Yapay zekâ sağlayıcısına borç","Gider","Başlangıç tarihini seçin","Önceki ay"]]){
     const page=await open({offers:[],locale,requests:[],financeMode:true});
     await expect(page.getByRole("cell",{name:payable,exact:true})).toBeVisible();
     await expect(page.getByRole("cell",{name:expense,exact:true}).first()).toBeVisible();
@@ -194,10 +194,10 @@ try {
     await expect(page.getByText("expense",{exact:true})).toHaveCount(0);
     await expect(page.locator("input[type=date]")).toHaveCount(0);
     await page.getByRole("textbox",{name:range}).click();
-    await expect(page.locator(".b4b-calendar")).toBeVisible();
+    await expect(page.locator(".b4b-calendar:visible")).toBeVisible();
     await expect(page.getByRole("button",{name:previous})).toBeEnabled();
     await page.getByRole("button",{name:previous}).click();
-    await expect(page.locator(".b4b-calendar-grid button").first()).toBeEnabled();
+    await expect(page.locator(".b4b-calendar:visible .b4b-calendar-grid button").first()).toBeEnabled();
     await page.close();
   }
 } finally {
