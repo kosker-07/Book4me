@@ -136,8 +136,8 @@ try {
     await search.getByTestId("search-submit").click();
     const result = await ready;
     assert.equal(result.status(), 200);
-    const rows = (await result.json()).results.filter(r => r.hotel.id === hotelId);
-    assert.deepEqual(rows.map(r => [r.room.name, r.total, r.currency]).sort(),
+    const offers = (await result.json()).results.filter(r => r.hotel.id === hotelId);
+    assert.deepEqual(offers.map(r => [r.room.name, r.total, r.currency]).sort(),
       [["FAMILY SUITE", "450.00", "EUR"], ["STANDARD DOUBLE", "300.00", "EUR"]]);
     const cards = search.getByTestId("result-card").filter({ hasText: hotelName });
     await cards.first().waitFor({ state: "visible" });
