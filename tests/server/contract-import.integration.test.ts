@@ -666,7 +666,15 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   const second=await call("POST",`/api/admin/contracts/${id}/excel-revision-price-review`,w.t.masterA,command);
   assert.equal(second.status,200,JSON.stringify(second.body));
   assert.equal(second.body.applied,false);
-  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1000.00"}]);
+  // The restored fixture intentionally uses a different decimal scale for one night.
+  // Verify all three stored amounts with exact PostgreSQL numeric equality, not text equality.
+  const assertNightlyPrices = async (amount: string) => {
+    const checked = (await pool.query(`SELECT count(*)::int AS nights, bool_and(d.price = $2::numeric) AS exact
+      FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
+      WHERE cp.contract_id = $1`, [id, amount])).rows[0];
+    assert.deepEqual(checked, { nights: 3, exact: true }, "all three contract nights have the exact approved amount");
+  };
+  await assertNightlyPrices("1000.00");
   const savedTerms=(await pool.query(`SELECT p.cancellation_policy FROM rate_plans p JOIN contract_rate_plans cp ON cp.rate_plan_id=p.id
     WHERE cp.contract_id=$1`,[id])).rows[0].cancellation_policy;
   await pool.query(`UPDATE rate_plans SET cancellation_policy=jsonb_set(cancellation_policy,'{freeUntilDays}',to_jsonb(CASE WHEN (cancellation_policy->>'freeUntilDays')::int=14 THEN 15 ELSE 14 END))
@@ -674,12 +682,13 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   const termsChanged=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
   assert.equal(termsChanged.status,409);
   assert.equal(termsChanged.body.error,"REVISION_PREVIEW_STALE");
+  await assertNightlyPrices("1000.00");
   await pool.query(`UPDATE rate_plans SET cancellation_policy=$2::jsonb WHERE id IN
     (SELECT rate_plan_id FROM contract_rate_plans WHERE contract_id=$1)`,[id,JSON.stringify(savedTerms)]);
   const done=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
   assert.equal(done.status,200,JSON.stringify(done.body));
   assert.equal(done.body.updatedNights,3);
-  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1200.00"}]);
+  await assertNightlyPrices("1200.00");
   const repeated=await call("POST",path,w.t.masterA,revision);
   assert.equal(repeated.status,200,JSON.stringify(repeated.body));
   assert.deepEqual(repeated.body.differences,[]);
