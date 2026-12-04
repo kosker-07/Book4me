@@ -320,6 +320,10 @@ export function contractRevisionPanel(contractId, contractName){
       if(!data.differences.length&&!data.capacities?.length&&!notes.length)result.append(node('p',t('ci.revisionNoDifference')));
       if(options.length){
         const payloadFile=file.i.files[0], action=node('div'), status=node('p');
+        const warning=node('p',t('ci.revisionPriceWarning'),'danger');
+        warning.dataset.testid='excel-revision-price-warning';
+        warning.setAttribute('role','alert');
+        status.setAttribute('role','status');
         const prepared=node('button',t('ci.revisionPrepare'),'primary');
         const second=node('button',t('ci.revisionSecondApproval'),'primary');
         const apply=node('button',t('ci.revisionApply'),'primary');
@@ -328,7 +332,7 @@ export function contractRevisionPanel(contractId, contractName){
         const chosen=()=>options.filter(o=>o.checked).map(o=>o.value);
         const sync=()=>{
           prepared.disabled=running||!chosen().length||Boolean(session);
-          second.hidden=!session?.needsSecond||priceApproved||applied;
+          warning.hidden=second.hidden=!session?.needsSecond||priceApproved||applied;
           apply.hidden=!session||(session.needsSecond&&!priceApproved)||applied;
           second.disabled=apply.disabled=running;
           for(const option of options)option.disabled=running||Boolean(session);
@@ -349,13 +353,18 @@ export function contractRevisionPanel(contractId, contractName){
           finally{running=false;file.i.disabled=false;submit.disabled=!file.i.files?.length;sync();}
         };
         prepared.onclick=act(async()=>{
-          session=await call('prepare',payloadFile,{'Content-Type':'application/octet-stream','X-Revision-Version':data.version,
+          const pending=await call('prepare',payloadFile,{'Content-Type':'application/octet-stream','X-Revision-Version':data.version,
             'X-Revision-Selection':JSON.stringify(chosen())});
+          if(typeof pending?.revisionId!=='string'||!pending.revisionId||!(/^[0-9a-f]{64}$/).test(pending.version)||
+             typeof pending.needsSecond!=='boolean'||pending.applied!==false)throw Error(t('ci.revisionFailed'));
+          session=pending;
           status.textContent=t('ci.revisionPrepared');
         });
         const command=()=>JSON.stringify({revisionId:session.revisionId,version:session.version,approve:true});
         second.onclick=act(async()=>{
-          await call('price-review',command(),{'Content-Type':'application/json'});
+          const approval=await call('price-review',command(),{'Content-Type':'application/json'});
+          if(approval?.revisionId!==session.revisionId||approval.version!==session.version||approval.approved!==true||
+             approval.applied!==false)throw Error(t('ci.revisionFailed'));
           priceApproved=true;status.textContent=t('ci.revisionSecondRecorded');
         });
         apply.onclick=act(async()=>{
@@ -364,7 +373,7 @@ export function contractRevisionPanel(contractId, contractName){
           applied=true;status.textContent=t('ci.revisionApplied')+' '+done.updatedNights;
         });
         for(const option of options)option.onchange=sync;
-        action.append(prepared,second,apply,status);result.append(action);sync();
+        action.append(prepared,warning,second,apply,status);result.append(action);sync();
       }
     }catch{result.append(node('p',t('ci.revisionFailed'),'danger'));}
     finally{busy=false;file.i.disabled=false;submit.disabled=!file.i.files?.length;}
