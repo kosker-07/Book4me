@@ -34,7 +34,7 @@ const today = () => base.map(([name, category, board, total, days], i) => ({
 const future = () => today().map((o, i) => ({ ...o, boardCode: ["AI", "HB", "AI", "BB", "BB", "HB", "BB", "HB"][i], freeCancellation: i % 2 === 0, amenities: ["wifi", "pool", "beach", "spa", "parking", "kidsclub", "fitness", "restaurant"].slice(0, 2 + (i % 7)), distanceKm: { centre: 1 + i, airport: null } }));
 
 let browser;
-async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [], cancellationPolicy = null, cancelRequests = [], cancelError = false, financeMode = false }) {
+async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [], cancellationPolicy = null, cancelRequests = [], cancelError = false, financeMode = false, ledgerRequests = [] }) {
   const page = await browser.newPage({ viewport: { width, height }, locale });
   const lang = locale.slice(0, 2);
   await page.route("**/api/**", route => {
@@ -42,7 +42,7 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900, requ
     const profile = { id: "ag", userId: "ag", role: financeMode ? "system_admin" : "sub_agency", agencyId: "a1", language: lang };
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/finance/balances") return route.fulfill({json:{items:[{party_kind:"ai_provider_payable",currency:"EUR",debit:0,credit:10,balance:-10}]}});
-    if (pathname === "/api/finance/ledger") return route.fulfill({json:{entries:[{postedAt:"2026-11-01T00:00:00Z",kind:"expense",currency:"EUR",lines:[{partyKind:"expense",debit:10,credit:0}]}]}});
+    if (pathname === "/api/finance/ledger") { ledgerRequests.push(new URL(route.request().url()).search); return route.fulfill({json:{entries:[{postedAt:"2026-11-01T00:00:00Z",kind:"expense",currency:"EUR",lines:[{partyKind:"expense",debit:10,credit:0}]}]}}); }
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
     const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status,cancellation_policy:cancellationPolicy,total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
@@ -187,7 +187,8 @@ try {
     await page.close();
   }
   for(const [locale,payable,expense,range,previous] of [["en-US","AI provider payable","Expense","Select start date","Previous month"],["tr-TR","Yapay zekâ sağlayıcısına borç","Gider","Başlangıç tarihini seçin","Önceki ay"]]){
-    const page=await open({offers:[],locale,requests:[],financeMode:true});
+    const ledgerRequests=[];
+    const page=await open({offers:[],locale,requests:[],financeMode:true,ledgerRequests});
     await expect(page.getByRole("cell",{name:payable,exact:true})).toBeVisible();
     await expect(page.getByRole("cell",{name:expense,exact:true}).first()).toBeVisible();
     await expect(page.getByText("ai_provider_payable",{exact:true})).toHaveCount(0);
@@ -197,7 +198,17 @@ try {
     await expect(page.locator(".b4b-calendar:visible")).toBeVisible();
     await expect(page.getByRole("button",{name:previous})).toBeEnabled();
     await page.getByRole("button",{name:previous}).click();
-    await expect(page.locator(".b4b-calendar:visible .b4b-calendar-grid button").first()).toBeEnabled();
+    const day=page.locator(".b4b-calendar:visible .b4b-calendar-grid button").first();
+    await expect(day).toBeEnabled();
+    await day.click();
+    const from=await page.getByRole("textbox",{name:range}).inputValue();
+    expect(from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.locator(".finance-filters button[type=submit]").click();
+    await expect.poll(()=>ledgerRequests.at(-1)).toContain("from="+from);
+    expect(ledgerRequests.at(-1)).not.toContain("&to=");
+    await page.locator(".finance-filters > button.ghost").click();
+    await page.locator(".finance-filters button[type=submit]").click();
+    await expect.poll(()=>ledgerRequests.at(-1)).toBe("?book=operator");
     await page.close();
   }
 } finally {
