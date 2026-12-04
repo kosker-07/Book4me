@@ -6,6 +6,7 @@
 import { chromium, devices } from "playwright";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -170,10 +171,40 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
   await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
-  await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
+  const sourceFile = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
+  await page.getByTestId("import-file").setInputFiles(sourceFile);
+  const uploaded = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview");
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
+  assert.equal((await uploaded).status(), 201);
+  const importId = await page.getByTestId("import-preview-result").getAttribute("data-import-id");
+  assert.match(importId ?? "", /^[0-9a-f-]{36}$/i);
+  const payload = await page.evaluate(async id => {
+    const r = await fetch("/api/contracts/import/" + encodeURIComponent(id), { credentials: "same-origin" });
+    if (!r.ok) throw new Error("stored preview unavailable: " + r.status);
+    return r.json();
+  }, importId);
+  const expectedRooms = payload.hotels.flatMap(h => h.rooms).filter(r => r.prices?.length);
+  assert.ok(expectedRooms.length > 0, "real workbook returned no price cells");
+  const roomRows = page.getByTestId("cp-room");
+  assert.equal(await roomRows.count(), expectedRooms.length);
+  for (let i = 0; i < expectedRooms.length; i++) {
+    const button = roomRows.nth(i).getByRole("button");
+    await button.click();
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    const details = page.getByTestId("cp-room-prices").nth(i);
+    assert.equal(await details.isVisible(), true);
+    assert.deepEqual(await details.getByTestId("cp-src").allTextContents(),
+      expectedRooms[i].prices.map(p => p.source.sheet + "!" + p.source.cell));
+    const amounts = await details.getByTestId("cp-amount").evaluateAll(cells => cells.map(c => [c.dataset.amount, c.dataset.currency]));
+    assert.deepEqual(amounts, expectedRooms[i].prices.map(p => [String(p.amount), p.currency || ""]));
+  }
+  const unresolved = payload.unread?.length || payload.questions?.length;
+  if (unresolved) {
+    assert.equal(await page.getByTestId("import-confirm").isDisabled(), true, "open items block confirmation");
+  }
+  assert.equal(await page.getByTestId("import-confirm").isEnabled(), true, "the resolved reference workbook can be confirmed");
   const wizard = page.getByTestId("import-price-review");
   const flagsVisible = await wizard.isVisible();
   const firstPromise = page.waitForResponse(r => r.request().method() === "POST" && /\/api\/contracts\/import\/[^/]+\/(confirm|price-review)$/.test(new URL(r.url()).pathname));
@@ -191,6 +222,24 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
   assert.equal(await toastText(page), "");
+  const expectedHref = "/api/contracts/import/" + importId + "/original";
+  assert.equal(await page.getByTestId("import-result").locator("a[download]").getAttribute("href"), expectedHref);
+  await page.reload({ waitUntil: "load" });
+  await page.getByTestId("nav-department-product-contracts").waitFor();
+  const link = page.getByTestId("nav-contract-import");
+  if (!(await page.getByTestId("import-form").isVisible())) {
+    if (!(await link.isVisible())) await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+    await link.click();
+  }
+  const historyDownload = page.getByTestId("import-history").locator('a[download][href="' + expectedHref + '"]');
+  await historyDownload.waitFor({ state: "visible" });
+  const downloaded = page.waitForEvent("download");
+  await historyDownload.click();
+  const download = await downloaded;
+  assert.equal(await download.failure(), null);
+  assert.deepEqual(await readFile(await download.path()), await readFile(sourceFile), "download after reload matches the original workbook");
+  console.log("ok - source cells match displayed prices; archived Excel matches original bytes");
+
 });
 
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
