@@ -101,8 +101,10 @@ const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
     : String(s ?? "");
-const money = (value, currency) =>
-  String(value ?? "—") + " " + String(currency ?? "");
+const money = (value, currency) => {
+  if (value == null || value === "" || !Number.isFinite(Number(value))) return String(value ?? "—") + " " + String(currency ?? "");
+  return new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)) + " " + String(currency ?? "");
+};
 const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -1368,7 +1370,7 @@ async function renderBookingDetail(id) {
     node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
     node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
-    node("p", "Toplam: " + money(b.total, b.currency)),
+    node("p", t("booking.totalLabel") + " " + money(b.total, b.currency)),
   ]);
   if (Array.isArray(b.nights))
     for (const n of b.nights)
@@ -2509,7 +2511,7 @@ function offerDetail(o) {
       "İptal ve ödeme koşulları: " +
         termsText(o.cancellationPolicy, o.paymentTerms),
     ),
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    node("p", t("booking.totalLabel") + " " + money(o.total, o.currency)),
   ]);
   for (const n of o.nights || [])
     box.append(
@@ -2595,7 +2597,7 @@ function bookingForm(o) {
       "submit-draft-button",
     );
   form.append(
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    node("p", t("booking.totalLabel") + " " + money(o.total, o.currency)),
     guestFields,
     node("h2", "Diğer misafirler"),
     extras,
