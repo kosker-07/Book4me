@@ -274,7 +274,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     // Find the room in the plans and replace 0 prices with the answered value
     for (const p of plans) {
       for (const r of p.rooms) {
-        if (r.name === q.room) {
+        if (r.name.trim() === (q.room ?? "").trim()) {
           // Replace 0 prices with the answered value (0 is the placeholder for missing dbl)
           r.prices = r.prices.map((priceStr: string) => {
             const price = parseFloat(priceStr);
