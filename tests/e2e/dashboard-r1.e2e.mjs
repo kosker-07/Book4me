@@ -176,16 +176,16 @@ for (const [language, dir, word] of [["tr", "ltr", "İşlem bekleyenler"], ["ar"
 }
 
 
-for (const language of ["tr", "en", "ar", "ru"]) {
-  test("UI-1608: empty sales and pending cards remain readable in " + language, async (t) => {
+for (const width of [390, 1440]) for (const language of ["tr", "en", "ar", "ru"]) {
+  test("UI-1608: empty sales and pending cards remain readable in " + language + " at " + width + "px", async (t) => {
     const saved = rows.splice(0);
     try {
-      const { page } = await open(t, { language, width: 390 });
+      const { page } = await open(t, { language, width });
       await page.getByTestId("dash-sales-open").locator(".dash-tile-count").waitFor();
       const violations = await page.locator(".dash-tile").evaluateAll(tiles => tiles.flatMap(tile => {
         const frame = tile.getBoundingClientRect();
         const boxes = Array.from(tile.children, child => child.getBoundingClientRect()).filter(b => b.width && b.height);
-        return boxes.some((b, i) => b.bottom > frame.bottom + 1 || b.top < frame.top - 1 ||
+        return boxes.some((b, i) => b.bottom > frame.bottom + 1 || b.top < frame.top - 1 || b.left < frame.left - 1 || b.right > frame.right + 1 ||
           boxes.slice(i + 1).some(c => b.top < c.bottom && b.bottom > c.top && b.left < c.right && b.right > c.left))
           ? [tile.dataset.testid || tile.textContent] : [];
       }));
