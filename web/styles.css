@@ -778,6 +778,10 @@ button.sm.danger{color:var(--danger-text);border-color:currentColor;background:t
 button.sm.danger:hover{background:rgba(227,6,19,.14)}
 .chip{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:999px;font-size:var(--text-5);font-weight:600;white-space:nowrap}
 .chip-ok{color:var(--chip-ok-fg);background:var(--chip-ok-bg)}
+/* Explicit opaque contrast pairs for status text, independent of glass surfaces. */
+.chip-ok{color:#b8f5c8;background:#173d29}
+html[data-theme="light"] .chip-ok{color:#14532d;background:#dcfce7}
+@media(prefers-color-scheme:light){html:not([data-theme]) .chip-ok{color:#14532d;background:#dcfce7}}
 .chip-off{color:var(--chip-off-fg);background:var(--chip-off-bg)}
 .card:has(>.scroll>table.list){padding:var(--space-4) var(--space-4) var(--space-2);border-width:1px;box-shadow:var(--glass-shadow,none)}
 .card:has(>.scroll>table.list)>h2{margin:0 0 var(--space-2);font-size:var(--text-3)}
