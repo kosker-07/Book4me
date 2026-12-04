@@ -561,10 +561,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       timings.flex = performance.now() - flexStart;
     }
     
-    // PERF-FLEX-3: Load fx, payment, and spares for ALL hotel/contract IDs (requested + flex) in parallel
+    // PERF-FLEX-3: Load fx, payment, spares, and event supplements for ALL hotel/contract IDs (requested + flex) in parallel.
+    // Event supplements are pre-loaded once for the requested dates so offersFromRows does not issue an extra
+    // sequential DB query per search (which inflated search p95 past the 500ms budget).
     const allHotelIdsArray = Array.from(allHotelIds);
     const allContractIdsArray = Array.from(allContractIds);
-    const [fx, payment, spares] = await Promise.all([
+    const [fx, payment, spares, eventSupplements] = await Promise.all([
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
       requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
       (async () => {
@@ -573,6 +575,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
         timings.specialOffers = performance.now() - offersStart;
         timings.rules = performance.now() - rulesStart;
+        return value;
+      })(),
+      (async () => {
+        const t = performance.now();
+        const value = hotelIds.length > 0 ? await loadEventSupplements(pool, hotelIds, stay.checkIn, stay.checkOut) : [];
+        timings.eventSupplements = performance.now() - t;
         return value;
       })()
     ]);
@@ -584,7 +592,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const specialOffers = spares.offers;
     const rulesFor = spares.rules;
     // One pricing path: the requested dates and every flexed date price through offersFromRows.
-    const { offers, eligibilityOf } = await offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today }, pool);
+    const { offers, eligibilityOf } = await offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today, eventSupplements }, pool);
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
     const winnerStart = performance.now();
