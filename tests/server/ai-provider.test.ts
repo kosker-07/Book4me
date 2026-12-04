@@ -1,3 +1,5 @@
+import { guestProcessingAvailability } from "../../server/ai/router";
+import type { ProviderRecord } from "../../server/ai/router";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { aiConfig, createModelClient, isAiConfigured, DeepSeekClient, AnthropicClient } from "../../server/ai/model";
@@ -195,4 +197,21 @@ test("P9: the AI cost line is priced per provider and never free", () => {
   assert.equal(aiCostEur("deepseek-chat", 1000, 0), aiCostEur("deepseek-chat", 1000, 0, "deepseek"),
     "the provider is inferred from the model id when it is not passed");
   assert.ok(aiCostEur("unknown-deepseek-model", 1000, 1000, "deepseek") > 0, "unknown models fall back to a provider default");
+});
+
+test("ATLAS guest processing diagnosis distinguishes policy from unavailable configuration without routing", () => {
+  const p: ProviderRecord = {
+    id: "deepseek", model: "fixture-model", tier: 1, costRank: 1, sortOrder: 1, enabled: true, dataClasses: ["public"],
+  };
+  const ready = () => true;
+  assert.equal(guestProcessingAvailability([p], 1, 1, ready), "policy_blocked");
+  assert.equal(guestProcessingAvailability([p], 1, 1, () => false), "unavailable");
+  assert.equal(guestProcessingAvailability([{ ...p, enabled: false }], 1, 1, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([{ ...p, tier: 2 }], 1, 1, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([p], 2, 2, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([], 1, 1, ready), "unavailable");
+  const cleared: ProviderRecord = { ...p, id: "anthropic", dataClasses: ["guest-personal"] };
+  assert.equal(guestProcessingAvailability([p, cleared], 1, 1, ready), "eligible");
+  assert.equal(guestProcessingAvailability([p, cleared], 1, 1, row => row.id === p.id), "policy_blocked");
+  assert.deepEqual(p.dataClasses, ["public"]);
 });

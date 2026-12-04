@@ -113,15 +113,29 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string, on
   }
 }
 
+function paidProvidersInTier(providers: ProviderRecord[], maxTier: number, startTier: number): ProviderRecord[] {
+  const from = Math.max(1, Math.trunc(startTier));
+  const cap = Math.max(1, Math.trunc(maxTier));
+  return providers.filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap);
+}
+
+export type GuestProcessingAvailability = "eligible" | "policy_blocked" | "unavailable";
+
+/** Read-only diagnostic: never changes clearance, routes a request, or authorizes processing. */
+export function guestProcessingAvailability(
+  providers: ProviderRecord[], maxTier: number, startTier: number, isConfigured: (p: ProviderRecord) => boolean,
+): GuestProcessingAvailability {
+  const configured = paidProvidersInTier(providers, maxTier, startTier).filter(isConfigured);
+  if (configured.some(p => p.dataClasses.includes("guest-personal"))) return "eligible";
+  return configured.length ? "policy_blocked" : "unavailable";
+}
+
 /**
  * Eligible = enabled, a paid contracted provider, cleared for the request's data class, inside
  * [startTier, maxTier]; ordered cheapest first. The data-class filter runs before any provider is called.
  */
 export function eligibleProviders(providers: ProviderRecord[], maxTier: number, startTier = 1, dataClass: DataClass = "public"): ProviderRecord[] {
-  const from = Math.max(1, Math.trunc(startTier));
-  const cap = Math.max(1, Math.trunc(maxTier));
-  return providers
-    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)
+  return paidProvidersInTier(providers, maxTier, startTier)
     .filter(p => p.dataClasses.includes(dataClass))
     .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
