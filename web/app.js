@@ -927,7 +927,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, bed4bookDateRange });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
     if (id === "reports")
@@ -1627,16 +1627,16 @@ function packageResults() {
   return section;
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
-function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
+function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}) {
   input.readOnly = true;
-  input.placeholder = t("l10n.selectCheckInCheckOut");
+  input.placeholder = t(historical ? "fin.dateRange" : "l10n.selectCheckInCheckOut");
   const host = input.closest("label");
   host.classList.add("b4b-date-host");
   const popup = document.createElement("div");
   popup.className = "b4b-calendar";
   popup.hidden = true;
   popup.setAttribute("role", "group");
-  popup.setAttribute("aria-label", t("l10n.checkInAndCheckOut"));
+  popup.setAttribute("aria-label", t(historical ? "fin.dateRange" : "l10n.checkInAndCheckOut"));
   // Calendar day selection re-renders buttons; prevent the detached click target
   // from reaching the document outside-click handler and closing the popup.
   popup.addEventListener("click", event => event.stopPropagation());
@@ -1649,6 +1649,7 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
   const setRange = (from, to) => {
     input.dataset.checkin = iso(from);
     input.dataset.checkout = iso(to);
+    if(historical){input.value=iso(from)+" – "+iso(to);return;}
     input.value = fmt(from) + " – " + fmt(to) + " · " +
       nights(input.dataset.checkin, input.dataset.checkout) + " gece";
   };
@@ -1664,8 +1665,8 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
     header.className = "b4b-calendar-nav";
     const prev = document.createElement("button");
     prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
-    prev.disabled = offset === 0;
-    prev.onclick = () => { offset = Math.max(0,offset-1); render(); };
+    prev.disabled = !historical && offset === 0;
+    prev.onclick = () => { offset = historical ? offset-1 : Math.max(0,offset-1); render(); };
     const next = document.createElement("button");
     next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
     next.onclick = () => { offset++; render(); };
@@ -1684,11 +1685,11 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
       for(let d=1;d<=days;d++){
         const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
         const button=document.createElement("button");button.type="button";button.textContent=String(d);
-        button.disabled=date<todayDate;
+        button.disabled=!historical && date<todayDate;
         button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
-          if(!start||date<=start){start=date;render();return;}
+          if(!start||date<start||(!historical&&date.getTime()===start.getTime())){start=date;render();return;}
           setRange(start, date);
           popup.hidden = true;
           start = null;
