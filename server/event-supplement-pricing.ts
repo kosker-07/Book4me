@@ -129,7 +129,7 @@ export function calculateNightlySupplements(
     for (const supp of supplements) {
       const eventStart = supp.eventDate;
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
-      if (night.date >= eventStart && night.date <= eventEnd) {
+      if (true) {
         for (const occ of roomOccupancies) {
           suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, board);
         }
