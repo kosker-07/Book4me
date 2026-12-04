@@ -105,6 +105,11 @@ function key(label:string):string|null{
  if(/CHD|CHILD/.test(v)&&/ADL|AD|ADULT|DBL|SNG/.test(v))return "child_"+v.toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
  return null;
 }
+function excelColumn(col: number): string {
+ let out = "";
+ for (let c = col; c > 0; c = Math.floor((c - 1) / 26)) out = String.fromCharCode(65 + ((c - 1) % 26)) + out;
+ return out;
+}
 function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
  const ids=[...s.rows.keys()].sort((a,b)=>a-b);
  const blocks=ids.filter(r=>cell(s,r,1)!==""&&/ALLOTMENT/i.test(cell(s,r+1,1)));if(!blocks.length)return null;
@@ -223,6 +228,7 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
    if(/ON\s*REQUEST/i.test(raw)){warnings.push({sheet:s.name,row:start+1,code:"ON_REQUEST",message:"ON_REQUEST (satışa açılmaz)"});continue;}
    target.allotment=[...raw.matchAll(/\d+/g)].reduce((sum,m)=>sum+Number(m[0]??0),0);
   }
+  const cellsByOccupancy = new Map<string, ContractPriceCell[]>();
   for(let r=start+2;r<end;r++){
    if (conditionRows.has(r)) continue;
    const label=cell(s,r,1);if(!label)continue;
@@ -235,12 +241,16 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
     const n=nums[j],target=room.periods[j];if(!target)continue;
     if(n===undefined||!Number.isFinite(n)||n<0){warnings.push({sheet:s.name,row:r,code:"EMPTY_PRICE",message:label});continue;}
     target.prices[occupancy]=n;
+    const source = { sheet: s.name, cell: excelColumn(periods[j]!.col) + r };
+    cellsByOccupancy.set(JSON.stringify([j, occupancy]), [target, ...target.extra_ranges].map(({from, to}) => ({
+     from, to, combination: { label }, amount: n.toFixed(2), currency, source,
+    })));
     if(median>0&&(n>3*median||n*3<median))warnings.push({sheet:s.name,row:r,code:"PRICE_OUTLIER",message:label+": "+n});
    }
   }for(const p of room.periods){
    if(p.prices.dbl===undefined&&p.prices.pax2===undefined&&p.prices.room===undefined)
     warnings.push({sheet:s.name,row:start,code:"NO_BASE_PRICE",message:room.name+": dbl/pax2/room fiyatı bulunamadı"});
-  }rooms.push(room);
+  }room.priceCells = [...cellsByOccupancy.values()].flat(); rooms.push(room);
  }return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms};
 }
 export function readGridPreview(file:Buffer):GridPreview{

@@ -515,3 +515,33 @@ test("S1.36 legacy import history does not advertise an original it never stored
   assert.equal(history.body.items.find((r: { id: string }) => r.id === id)?.has_original, false);
   assert.equal((await call("GET", `/api/contracts/import/${id}/original`, w.t.masterA)).status, 404);
 });
+
+test("S1.41 an 80% below-peer Excel price requires a separate review before any sale data is written", { skip }, async () => {
+  const rows = [
+    ["HOTEL NAME", "Price Review Test Hotel"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", "2027-04-01", "2027-04-03"],
+    ...[["STANDARD ROOM", "200"], ["GARDEN ROOM", "990"], ["POOL ROOM", "1000"], ["SEA VIEW ROOM", "1010"]]
+      .flatMap(([name, amount]) => [[name, "", "", "Max 2 Adults"], ["ALLOTMENT", "5"], ["DOUBLE", amount]]),
+  ];
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, workbookFromRows(rows));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const id = pre.body.importId;
+  const anomaly = pre.body.priceAnomalies.find((x: { room: string }) => x.room === "STANDARD ROOM");
+  assert.equal(anomaly?.reference, 1000);
+  assert.equal(anomaly?.deviationPercent, -80);
+  assert.deepEqual(anomaly?.price.source, { sheet: "Rates", cell: "B7" });
+  assert.equal((await call("POST", `/api/contracts/import/${id}/price-review`, w.t.masterA, { approve: true })).status, 409);
+  const blocked = await call("POST", `/api/contracts/import/${id}/confirm`, w.t.masterA, terms);
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error, "CONTRACT_PRICE_REVIEW_REQUIRED");
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
+  const reviewed = await call("POST", `/api/contracts/import/${id}/price-review`, w.t.masterA, { approve: true });
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), 0);
+  assert.equal((await call("POST", `/api/contracts/import/${id}/confirm`, w.t.masterA, terms)).status, 200);
+  assert.equal(await count("SELECT count(*) AS n FROM audit_logs WHERE action='contract_import.price_review_approved'"), 1);
+  const row = (await pool.query(`SELECT d.price::text FROM inventory_daily d JOIN rate_plans p ON p.id=d.rate_plan_id
+    JOIN rooms r ON r.id=p.room_id WHERE r.name='STANDARD ROOM' AND d.stay_date='2027-04-01'`)).rows[0];
+  assert.equal(row?.price, "200.00", "after two explicit decisions, retain the original amount rather than auto-correcting");
+});
