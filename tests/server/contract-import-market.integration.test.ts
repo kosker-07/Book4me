@@ -120,7 +120,7 @@ test("Q4-T1 MARKET 'DE' writes one include rule for country DE; DE is eligible, 
   assert.equal(fr.body.matches[0].reason, "NOT_INCLUDED");
 });
 
-test("Q4-T2 a market group name writes a group rule; members are eligible, outsiders are not", { skip }, async () => {
+test("Q4-T2 a market group name writes a group rule; members are eligible, outsiders are not", async () => {
   const gid = await group("BALKAN", "BALKAN", ["DE", "FR", "TR"]);
   const { ok } = await importWorkbook(w.t.masterA, marketFile("BALKAN"));
   assert.equal(ok.status, 200, JSON.stringify(ok.body));

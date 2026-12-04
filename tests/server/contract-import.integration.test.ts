@@ -103,7 +103,7 @@ beforeEach(async () => {
 const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms };
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
 
-test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, rate plans with terms, contract and nightly inventory", { skip }, async () => {
+test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, rate plans with terms, contract and nightly inventory", async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.equal(pre.body.hotels[0].name, "XANADU RESORT HOTEL");
