@@ -136,7 +136,7 @@ test("X7 validation: terms are mandatory, corrupt file 422, empty body 400, hote
   assert.equal(noTerms.status, 400); assert.equal(noTerms.body.error, "INVALID_RATE_PLAN_TERMS");
   assert.equal((await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [99] })).status, 400);
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
-  const one = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0] });
+  const one = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0], capacities: [{ name: "STANDARD ROOM LAND VIEW", adults: 2 }, { name: "STANDARD ROOM SIDE SEA VIEW", adults: 2 }, { name: "FAMILY ROOM", adults: 4 }, { name: "PASHA SUITE", adults: 2 }, { name: "SULTAN SUITE", adults: 2 }] });
   assert.equal(one.status, 200, JSON.stringify(one.body));
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 1, "only the selected hotel");
   const bad = await call("POST", "/api/contracts/import/preview", w.t.masterA, Buffer.from("PK not really a zip file at all"));
