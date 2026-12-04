@@ -9,13 +9,20 @@
 // on a guessed booking. origin_inbox_id is unique: a re-delivered mail returns the same case.
 
 import type { Db } from "../mail/outbox";
+import { isCalendarDate } from "../validation";
 
 // Real booking numbers are `B4B-` + 8 digits (server/app.ts, booking_no_seq). Mutant M403: widening this
 // back to a bare `B-` prefix makes a real reference never match (S1-186h fails).
 const BOOKING_NO_RE = /\bB4B-\d{8}\b/i;
 const URGENT_RE = /\b(urgent|urgently|asap|immediate(ly)?|acil|derhal)\b/i;
-const STAY_WINDOW_BEFORE_DAYS = 90;
-const STAY_WINDOW_AFTER_DAYS = 30;
+// Only labelled, unambiguous dates are safe for fallback matching. Unsupported prose goes to triage.
+const CHECK_IN_RE = /(?:^|[\s,;])(?:check[- ]?in|giriş(?:\s+tarihi)?)\s*[:=]?\s*(\d{4}-\d{2}-\d{2})(?![\d-])/giu;
+const CHECK_OUT_RE = /(?:^|[\s,;])(?:check[- ]?out|çıkış(?:\s+tarihi)?)\s*[:=]?\s*(\d{4}-\d{2}-\d{2})(?![\d-])/giu;
+const uniqueDate = (text: string, pattern: RegExp): string | null => {
+  const dates = [...new Set(Array.from(text.matchAll(pattern), match => match[1]))];
+  const date = dates[0];
+  return dates.length === 1 && isCalendarDate(date) && !date.startsWith("0000-") ? date : null;
+};
 
 export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner" | "routing_error" | "sender_unverified";
 export type RouteResult =
@@ -45,7 +52,7 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
 
   const from = normalize(mail.from_address);
   const haystack = `${mail.subject}\n${mail.text_body ?? ""}`;
-  const reference = BOOKING_NO_RE.exec(haystack)?.[0];
+  const references = [...new Set(Array.from(haystack.matchAll(new RegExp(BOOKING_NO_RE.source, "gi")), hit => hit[0].toUpperCase()))];
 
   // Sender verification gate (S1-186o/p): an unverified sender is never linked automatically, on neither the
   // reference pass nor the sender+dates pass. The authenticated signal is persisted on email_inbox by
@@ -54,6 +61,8 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
     return triage(db, inboxId, "sender_unverified", [], mail.from_address, mail.sender_verified);
   }
 
+  if (references.length > 1) return triage(db, inboxId, "ambiguous", [], mail.from_address, mail.sender_verified);
+  const reference = references[0];
   let match: { bookingId: string; kind: "reference" | "sender_dates" } | null = null;
 
   if (reference) {
@@ -84,10 +93,12 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
   }
 
   if (!match) {
-    const sdParams: unknown[] = [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS];
+    const checkIn = uniqueDate(haystack, CHECK_IN_RE), checkOut = uniqueDate(haystack, CHECK_OUT_RE);
+    if (!checkIn || !checkOut || checkIn >= checkOut)
+      return triage(db, inboxId, "unmatched", [], mail.from_address, mail.sender_verified);
+    const sdParams: unknown[] = [from, checkIn, checkOut];
     let sdSql = `SELECT b.id FROM bookings b LEFT JOIN hotels h ON h.id = b.hotel_id
-      WHERE lower(b.guest_email) = $1
-        AND b.check_in BETWEEN $2::date - $3::int AND $2::date + $4::int`;
+      WHERE lower(b.guest_email) = $1 AND b.check_in = $2::date AND b.check_out = $3::date`;
     if (tenantId) {
       sdParams.push(tenantId);
       sdSql += ` AND (b.agency_id = $${sdParams.length} OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${sdParams.length})

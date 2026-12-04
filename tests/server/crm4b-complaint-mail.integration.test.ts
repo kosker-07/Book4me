@@ -118,7 +118,7 @@ test("S1-186b booking reference in the body is matched too", { skip }, async () 
 test("S1-186c no reference: sender address plus stay dates match one booking", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work.", verified: true });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: `Check-in: ${day(-10)}; Check-out: ${day(-8)}. Air conditioning did not work.`, verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "case_created", JSON.stringify(result));
   assert.equal(result.matchKind, "sender_dates");
@@ -142,8 +142,8 @@ test("S1-186d unmatched mail goes to triage and opens no case", { skip }, async 
 test("S1-186e two possible bookings for the same sender and dates go to triage", { skip }, async () => {
   const w = await world();
   await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
-  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 20, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "The transfer was late.", verified: true });
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: `Giriş: ${day(-10)}; Çıkış: ${day(-8)}. The transfer was late.`, verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "ambiguous");
@@ -151,6 +151,35 @@ test("S1-186e two possible bookings for the same sender and dates go to triage",
   const [row] = await triageRows();
   assert.equal(row.reason, "ambiguous");
   assert.equal(row.candidates.length, 2, "both candidate bookings are recorded for the operator");
+});
+
+test("S1-186 sender fallback refuses missing or contradictory explicit stay dates", { skip }, async () => {
+  const w = await world();
+  await booking({ dmcA:w.dmcA, dmcB:w.dmcB, checkInDays:-10, guestEmail:"ada@guest.test" });
+  for (const body of [
+    "Air conditioning did not work.",
+    `Check-in: ${day(-10)}; Check-out: ${day(-7)}.`,
+    `Check-in: 2032-02-31; Check-out: ${day(-8)}.`,
+    `Check-in: ${day(-10)}; Check-in: ${day(-9)}; Check-out: ${day(-8)}.`,
+  ]) {
+    const mail = await inbox({ from:"ada@guest.test", subject:"Complaint", body, verified:true });
+    const result = await routeComplaintMail(pool, mail);
+    assert.equal(result.status, "triage", JSON.stringify(result));
+    assert.equal(result.reason, "unmatched");
+  }
+  assert.equal((await caseRows()).length, 0);
+  assert.equal((await triageRows()).length, 4);
+});
+
+test("S1-186 two distinct booking references go to triage instead of selecting the first", { skip }, async () => {
+  const w = await world();
+  const a = await booking({ dmcA:w.dmcA, dmcB:w.dmcB, checkInDays:-10, guestEmail:"ada@guest.test" });
+  const b = await booking({ dmcA:w.dmcA, dmcB:w.dmcB, checkInDays:-5, guestEmail:"ada@guest.test" });
+  const mail = await inbox({ from:"ada@guest.test", subject:`Complaint ${a.bookingNo}`, body:`Please review ${b.bookingNo}`, verified:true });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "ambiguous");
+  assert.equal((await caseRows()).length, 0);
 });
 
 test("S1-186f M130: a reference the sender is not entitled to is never linked", { skip }, async () => {
@@ -380,7 +409,7 @@ test("S1-186l hotel-owner tenant can route a case on its hotel's booking by refe
 test("S1-186m hotel-owner tenant can route a case by sender and stay dates", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work.", verified: true });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: `Check-in: ${day(-10)}; Check-out: ${day(-8)}. Air conditioning did not work.`, verified: true });
   const result = await routeComplaintMail(pool, mail, w.dmcB);
   assert.equal(result.status, "case_created", JSON.stringify(result));
   assert.equal(result.matchKind, "sender_dates");
