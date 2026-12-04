@@ -52,15 +52,8 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   const pool = pctOffers.length ? pctOffers : eligible;
   const best = pool.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const op = Number(o.pct), cp = Number(cur.pct);
-    const opPct = Number.isFinite(op) && op > 0;
-    const cpPct = Number.isFinite(cp) && cp > 0;
-    if (opPct && cpPct) return op > cp || (op === cp && o.id < cur.id) ? o : cur;
-    if (!opPct && !cpPct) {
-      const oa = Number(o.amount ?? 0), ca = Number(cur.amount ?? 0);
-      return oa > ca || (oa === ca && o.id < cur.id) ? o : cur;
-    }
-    return opPct ? o : cur;
+    const a = Number(o.pct), b = Number(cur.pct);
+    return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
   return best;
 }
