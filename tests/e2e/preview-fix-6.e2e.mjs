@@ -209,6 +209,23 @@ try {
     await page.locator(".finance-filters > button.ghost").click();
     await page.locator(".finance-filters button[type=submit]").click();
     await expect.poll(()=>ledgerRequests.at(-1)).toBe("?book=operator");
+    const end=page.getByRole("textbox",{name:locale==="en-US"?"Select end date":"Bitiş tarihini seçin"});
+    await end.click();
+    await page.locator(".b4b-calendar:visible .b4b-calendar-grid button").last().click();
+    const to=await end.inputValue();
+    expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.locator(".finance-filters button[type=submit]").click();
+    await expect.poll(()=>ledgerRequests.at(-1)).toContain("to="+to);
+    expect(ledgerRequests.at(-1)).not.toContain("from=");
+    await page.getByRole("textbox",{name:range}).click();
+    await page.getByRole("button",{name:previous}).click();
+    await page.locator(".b4b-calendar:visible .b4b-calendar-grid button").first().click();
+    const start=await page.getByRole("textbox",{name:range}).inputValue();
+    await page.locator(".finance-filters button[type=submit]").click();
+    await expect.poll(()=>ledgerRequests.at(-1)).toContain("from="+start);
+    expect(ledgerRequests.at(-1)).toContain("to="+to);
+    const filter=page.locator(".finance-filters");
+    expect(await filter.evaluate(e=>getComputedStyle(e).flexWrap)).toBe("nowrap");
     await page.close();
   }
 } finally {
