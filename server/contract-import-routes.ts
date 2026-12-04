@@ -1,5 +1,5 @@
-// Excel contract import. Step 1 (preview): upload the workbook as raw bytes, nothing is written except the stored
-// preview. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
+// Excel contract import. Step 1 (preview): upload the workbook as raw bytes, only the preview and original workbook are stored.
+// No hotel or inventory writes occur until confirmation. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
 // nightly inventory are created or updated in one transaction. The loader is the platform's own code (no AI).
 // Access: master_agency for its own DMC; a sub-agency whose parent DMC has can_load_products (S1-347);
 // system_admin/back_office as the BED4BOOK owner record (migration 153). The owner is always the parent DMC.
@@ -190,9 +190,13 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   // S1-375: compute capacityMissing for the preview so confirm can enforce it
   // Flag all rooms where capacity is missing (null), regardless of max_text presence
   const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
-  const id = (await pool.query(
-    "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
+  const id = await withTransaction(async client => {
+    const { rows: [imported] } = await client.query(
+      "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+      [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })]);
+    await client.query("INSERT INTO contract_import_originals(import_id, workbook) VALUES ($1,$2)", [imported.id, file]);
+    return imported.id;
+  });
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
     unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
@@ -202,6 +206,23 @@ contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async
   const imp = (await pool.query("SELECT id, file_sha256, status, preview FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   res.json(importShape(imp));
+}));
+
+// Use the same owner and product permissions as reading an individual import.
+contractImportRouter.get("/api/contracts/import/:id/original", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req);
+  const original = (await pool.query(
+    `SELECT i.file_name, o.workbook FROM contract_imports i
+      JOIN contract_import_originals o ON o.import_id = i.id
+      WHERE i.id = $1 AND i.owner_agency_id = $2`, [id, owner])).rows[0];
+  if (!original) throw httpError(404, "IMPORT_NOT_FOUND");
+  const sourceName = String(original.file_name ?? "").replace(/[\/\\\x00-\x1f\x7f]/g, "_").trim();
+  const filename = /\.xlsx$/i.test(sourceName) ? sourceName : "contract.xlsx";
+  res.attachment(filename);
+  res.set("Cache-Control", "private, no-store");
+  res.set("X-Content-Type-Options", "nosniff");
+  res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.send(original.workbook);
 }));
 
 contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriters, h(async (req, res) => {
@@ -248,8 +269,11 @@ contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriter
 contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
   const s = await scope(req);
   const rows = (await pool.query(
-    `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
-      WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
+    `SELECT i.id, i.owner_agency_id, i.file_name, i.status, i.created_at, i.confirmed_at, i.result,
+        (EXISTS (SELECT 1 FROM contract_import_originals o WHERE o.import_id = i.id)
+          ${s.sql === "true" ? "AND EXISTS (SELECT 1 FROM agencies a WHERE a.id = i.owner_agency_id AND a.is_platform_owner)" : ""}) AS has_original
+      FROM contract_imports i
+      WHERE ${s.sql === "true" ? "true" : "i.owner_agency_id = $1"} ORDER BY i.created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
   res.json({ items: rows });
 }));
 

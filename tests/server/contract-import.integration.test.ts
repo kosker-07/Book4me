@@ -480,3 +480,38 @@ test("S1-375/377 Serenity-style stock answers bind the Excel number to the chose
       [quantity, quantity, 0, 0].map((allotment, offset) => ({ name, day: date(offset), allotment }))));
   }
 });
+
+test("S1.36 Excel archive returns the original bytes from history before and after approval", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201);
+  const id = pre.body.importId;
+  const checkDownload = async () => {
+    const history = await call("GET", "/api/contracts/imports", w.t.masterA);
+    assert.equal(history.status, 200);
+    const item = history.body.items.find((r: { id: string }) => r.id === id);
+    assert.equal(item.has_original, true);
+    assert.equal("workbook" in item, false);
+    const download = await fetch(base + `/api/contracts/import/${id}/original`, {
+      headers: { authorization: "Bearer " + w.t.masterA },
+    });
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get("content-disposition") ?? "", /^attachment;.*contract\.xlsx/i);
+    assert.match(download.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), PENINSULA);
+  };
+  await checkDownload();
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
+  assert.equal((await call("POST", `/api/contracts/import/${id}/confirm`, w.t.masterA, terms)).status, 200);
+  await checkDownload();
+});
+
+test("S1.36 legacy import history does not advertise an original it never stored", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201);
+  const id = pre.body.importId;
+  await pool.query("DELETE FROM contract_import_originals WHERE import_id=$1", [id]);
+  const history = await call("GET", "/api/contracts/imports", w.t.masterA);
+  assert.equal(history.status, 200);
+  assert.equal(history.body.items.find((r: { id: string }) => r.id === id)?.has_original, false);
+  assert.equal((await call("GET", `/api/contracts/import/${id}/original`, w.t.masterA)).status, 404);
+});
