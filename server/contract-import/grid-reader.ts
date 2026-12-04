@@ -22,7 +22,7 @@ type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
 const decode=(s:string)=>s.replace(/&(?:amp|lt|gt|quot|apos);/g,m=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"}[m]??m));
 const texts=(s:string)=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1]??"")).join("");
 const attr=(s:string,k:string)=>new RegExp("\\b"+k+"=\"([^\"]*)\"").exec(s)?.[1]??"";
-function entries(file:Buffer):Map<string,Buffer>{
+export function entries(file:Buffer):Map<string,Buffer>{
  if(file.length>10485760)throw Error("FILE_TOO_LARGE");
  if(file.subarray(0,2).toString()!=="PK")throw Error("INVALID_XLSX");
  const out=new Map<string,Buffer>();let p=0,total=0;
