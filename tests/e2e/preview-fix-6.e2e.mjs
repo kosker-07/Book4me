@@ -165,6 +165,20 @@ try {
     await expect(page.getByText("Misafirler & Oda",{exact:true})).toHaveCount(0);
     await page.close();
   }
+  for (const width of [360,390]) {
+    const page = await open({offers:today().slice(0,1),width,requests:[]});
+    const logo = page.locator(".logo-link");
+    const menu = page.locator("#menuToggle");
+    await expect(logo).toBeVisible();
+    await expect(menu).toBeVisible();
+    const a = await logo.boundingBox(), b = await menu.boundingBox();
+    expect(a.x).toBeGreaterThanOrEqual(0);
+    expect(a.x+a.width).toBeLessThanOrEqual(width);
+    expect(a.x+a.width<=b.x || b.x+b.width<=a.x || a.y+a.height<=b.y || b.y+b.height<=a.y).toBe(true);
+    expect(await logo.evaluate(e=>getComputedStyle(e).backgroundImage)).toContain("bed4book-logo.png");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.close();
+  }
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
