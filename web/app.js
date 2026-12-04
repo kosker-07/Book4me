@@ -1520,23 +1520,17 @@ async function submitDraft(id) {
   }
 }
 async function cancelBooking(id) {
-  askInline("Bu rezervasyon iptal edilsin mi?", async () => {
+  const c = selectedBooking?.id === id ? selectedBooking.cancellation_policy : null;
+  const valid = c && Number.isFinite(c.freeUntilDays) && c.freeUntilDays >= 0 &&
+    ["nights", "percent"].includes(c.penaltyType) && Number.isFinite(c.penaltyValue) && c.penaltyValue >= 0;
+  const terms = valid ? tf("booking.cancelTerms", { days: c.freeUntilDays, fee: c.penaltyType === "percent" ? c.penaltyValue + "%" : tf("booking.cancelNights", { n: c.penaltyValue }) }) : t("booking.cancelTermsUnavailable");
+  askInline(t("booking.cancelConfirm") + " " + terms, async () => {
     await api("/api/agency/bookings/" + id + "/cancel", {
       method: "POST",
       body: {},
     });
     await bookingDetail(id);
   });
-  return;
-  try {
-    await api("/api/agency/bookings/" + id + "/cancel", {
-      method: "POST",
-      body: {},
-    });
-    bookingDetail(id);
-  } catch (e) {
-    fail(e);
-  }
 }
 function selectBox(labelText, testid) {
   const label = document.createElement("label");
