@@ -22,6 +22,7 @@ export function countries(lang = getLanguage()) {
     if (NOT_COUNTRIES.has(code) || /^(Q[M-Z]|X[A-JL-Z])$/.test(code)) continue;
     let name;
     try { name = names?.of(code); } catch { name = undefined; }
+    if (lang === "en" && code === "TR") name = "Turkey";
     if (name && name !== code && !list.some((c) => c.name === name)) list.push({ code, name }); // one entry per name
   }
   const collator = new Intl.Collator(lang);
