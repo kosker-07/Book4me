@@ -1,15 +1,15 @@
 // Turns a parsed Excel grid hotel into per-room nightly inventory rows. Pure: no database.
 // inventory_daily holds one price per room per night, so the room price for two adults is used
 // (dbl, else pp_dbl x 2). Other occupancy prices are kept on the rate plan for later use.
-import type { GridHotel, GridPeriod, RoomCapacity } from "./grid-reader";
+import type { GridHotel, GridPeriod } from "./grid-reader";
 import { isCountryCode } from "../reference";
 
 export const MAX_NIGHTS_PER_RANGE = 731;
 export const MAX_ROWS_PER_IMPORT = 300_000;
 
 export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
-export interface RoomPlan { name: string; description: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
-  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null }
+export interface RoomPlan { name: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
+  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[] }
 export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
 
 // Q4 (docs/analysis/P5_hotel_product.md): the MARKET cell names exactly one target. A country code wins
@@ -68,27 +68,25 @@ export function planHotel(h: GridHotel): HotelPlan {
     const occupancyPrices: Record<string, number>[] = [];
     for (const p of room.periods) {
       const price = roomPrice(p);
-      if (price === null) { plan.errors.push({ room: room.name.trim(), from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); continue; }
+      if (price === null) { plan.errors.push({ room: room.name, from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); continue; }
       const allotment = Number.isInteger(p.allotment) && p.allotment >= 0 ? p.allotment : 0;
       const minStay = Number.isInteger(p.min_stay) && p.min_stay! >= 1 && p.min_stay! <= 60 ? p.min_stay : null;
       const release = Number.isInteger(p.release_days) && p.release_days! >= 0 && p.release_days! <= 365 ? p.release_days : null;
       occupancyPrices.push(p.prices);
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
         const days = nights(r.from, r.to);
-        if (!days) { plan.errors.push({ room: room.name.trim(), from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
+        if (!days) { plan.errors.push({ room: room.name, from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
         let overlap = false;
         for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price, allotment, occupancy: p.prices, minStay, release }); }
-        if (overlap) plan.warnings.push({ room: room.name.trim(), from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
+        if (overlap) plan.warnings.push({ room: room.name, from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
       }
     }
-    // S1-379e: a room with a MISSING_DOUBLE_PRICE question must be kept even if it has no valid periods
-    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && (q.room ?? "").trim() === room.name.trim());
-    if (!byDate.size && !hasMissingDouble) continue;
+    if (!byDate.size) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
-    plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
+    plan.rooms.push({ name: room.name.trim(), dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
-      releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null });
+      releases: dates.map(d => at(d).release), occupancyPrices });
     const first = dates[0]!, last = dates[dates.length - 1]!;
     if (!plan.validFrom || first < plan.validFrom) plan.validFrom = first;
     if (!plan.validTo || last > plan.validTo) plan.validTo = last;
