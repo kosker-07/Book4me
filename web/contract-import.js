@@ -36,6 +36,30 @@ function termsForm(){
   return {box,value};
 }
 
+function combinationRows(room){
+  const prices=room.prices||[];
+  if(!prices.length)return [];
+  const row=node('tr'),heading=node('td');
+  heading.colSpan=8;row.dataset.testid='cp-room';
+  const name=node('strong',room.roomType||room.name);
+  const toggle=node('button',t('ci.showCombinationPrices'),'muted small');toggle.type='button';
+  toggle.setAttribute('aria-expanded','false');heading.append(name,' ',toggle);row.append(heading);
+  const detail=node('tr'),container=node('td');detail.hidden=true;detail.dataset.testid='cp-room-prices';container.colSpan=8;
+  toggle.onclick=()=>{detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};
+  const table=node('table',undefined,'list'),head=node('thead'),labels=node('tr');
+  for(const key of ['ci.pricePeriod','ci.priceCombination','ci.priceAmount','ci.priceSource'])labels.append(node('th',t(key)));
+  head.append(labels);const body=node('tbody');table.append(head,body);
+  for(const p of prices){
+    const tr=node('tr');tr.dataset.testid='cp-price';
+    const amount=node('td',p.amount+(p.currency?' '+p.currency:' · '+t('ci.priceCurrencyMissing')));
+    amount.dataset.testid='cp-amount';amount.dataset.amount=String(p.amount);amount.dataset.currency=p.currency||'';
+    if(!p.currency)amount.dataset.currencyMissing='true';
+    const source=node('td',p.source.sheet+'!'+p.source.cell);source.dataset.testid='cp-src';
+    tr.append(node('td',dateTR(p.from)+' – '+dateTR(p.to)),node('td',p.combination.label),amount,source);body.append(tr);
+  }
+  container.append(table);detail.append(container);return [row,detail];
+}
+
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
   const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
@@ -51,7 +75,7 @@ function previewTable(hotels,checks){
     if(h.warnings.length)issues.append(node('div',h.warnings.length+' uyarı','muted small'));
     if(!h.errors.length&&!h.warnings.length)issues.append(node('span','Sorun yok','chip'));
     tr.append(issues);body.append(tr);
-    for(const r of h.rooms){const rr=node('tr','', 'small');rr.append(node('td'),node('td','↳ '+r.name,'muted'),node('td'),node('td'),node('td'),node('td'),node('td',r.nights),node('td',r.minPrice+' – '+r.maxPrice),node('td',dateTR(r.firstNight)+' → '+dateTR(r.lastNight),'muted'));body.append(rr)}
+    for(const r of h.rooms){const rr=node('tr','', 'small');rr.append(node('td'),node('td','↳ '+r.name,'muted'),node('td'),node('td'),node('td'),node('td'),node('td',r.nights),node('td',r.minPrice+' – '+r.maxPrice),node('td',dateTR(r.firstNight)+' → '+dateTR(r.lastNight),'muted'));body.append(rr,...combinationRows(r))}
   }
   table.append(body);wrap.append(table);return wrap;
 }
@@ -65,8 +89,8 @@ export async function contractImport(ctx){
   if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['',t("l10n.select")],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
-  const result=node('div');
-  form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
+  const result=node('div');result.dataset.testid='import-preview-result';
+  form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();delete result.dataset.importId;const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
     if(platform&&!owner.i.value)return message(errorText.OWNER_AGENCY_REQUIRED);
     go.disabled=true;try{showPreview(ctx,result,await upload(f,owner?.i.value))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
@@ -75,6 +99,7 @@ export async function contractImport(ctx){
 
 function showPreview(ctx,root,data){
   const {card,btn,api,message}=ctx,checks=[];
+  root.dataset.importId=data.importId;
   const skipped=data.skipped?.length?node('p','Okunmayan sayfalar: '+data.skipped.map(s=>s.sheet).join(', '),'muted small'):node('span');
   const terms=termsForm();
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');

@@ -195,6 +195,9 @@ jobs:
         run: node tests/e2e/compact-five-tabs.e2e.mjs
       - name: Finance read-only browser checks
         run: node tests/ui-flow.js --finance-only
+      - name: Real Excel combination table acceptance (S1-430, no API mocks)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/excel-real-table.e2e.mjs
       - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
