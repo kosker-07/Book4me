@@ -390,7 +390,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         const old = plan?.import_meta;
         // Only retire nights proven to be from this import and the same contract-owned rate plan.
         // Do not close dates added separately or touch another contract, even in the same hotel.
-        const previousDates = old?.source === "excel-import" && old.importId === id && Array.isArray(old.importedDates)
+        const previousDates: string[] = old?.source === "excel-import" && old.importId === id && Array.isArray(old.importedDates)
           ? old.importedDates.filter((day: unknown): day is string => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) : [];
         const closed: Record<string, boolean> = {};
         for (const day of [...Object.keys(old?.revisionClosedDates ?? {}), ...previousDates]) {
