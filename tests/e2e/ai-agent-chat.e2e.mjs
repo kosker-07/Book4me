@@ -33,7 +33,17 @@ async function open(browser, { language = "en", width = 1440, height = 900, ask 
     if (pathname === "/api/ai/assistant/ask") { asks.push(route.request().postDataJSON()); return ask(route, asks.length); }
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=agencies");
+  const [session, agents] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/session"),
+    page.waitForResponse(response => new URL(response.url()).pathname === "/api/ai/agents"),
+    gotoReady(page, origin + "/?page=agencies", { expect: "app" }),
+  ]);
+  expect(session.ok()).toBe(true);
+  expect((await session.json()).authenticated).toBe(true);
+  expect(agents.ok()).toBe(true);
+  const capability = await agents.json();
+  expect(capability.configured).toBe(true);
+  expect(capability.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: "owner-assistant", enabled: true })]));
   const drawer = page.locator("#header-atlas-drawer");
   if (!(await drawer.isVisible())) await page.locator("#aiAssistBtn").click();
   await expect(drawer).toBeVisible();
