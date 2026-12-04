@@ -1786,7 +1786,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
-  guestLabel.textContent = "Misafirler & Oda";
+  guestLabel.textContent = t("search.rooms");
   const list = document.createElement("div");
   const add = document.createElement("button");
   add.type = "button";
@@ -1860,7 +1860,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent = "Misafirler & Oda";
+    guestLabel.textContent = t("search.rooms");
     note.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children) + (maxed ? " · " + t("l10n.maxFiveRooms") : "");
   }
   add.addEventListener("click", () => {
