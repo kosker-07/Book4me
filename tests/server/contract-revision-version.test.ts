@@ -29,3 +29,22 @@ test("S1-448 archive must own original bytes and still map every rate plan befor
   await assert.rejects(finalizeApprovedRevisionVersion(db([0,1]),data),/REVISION_ARCHIVE_UNAVAILABLE/);
   await assert.rejects(finalizeApprovedRevisionVersion(db([1,0]),data),/REVISION_PREVIEW_STALE/);
 });
+
+test("S1-448 archived versions keep both adult and family changes on the same night without changing the base",()=>{
+  const original=structuredClone(before);
+  const r=original.rooms[0]!;
+  const label="2 Adults + 1 Child (3-11.99) + 1 Infant (0-2)";
+  const stable="contract_child_2_adl_2_chd_3_11_99_0_2_00_inf_1";
+  const single={...old,combination:"SINGLE",amount:"700.00",source:{sheet:"Old",cell:"B9"}};
+  const family={...old,combination:label,amount:"1400.00",source:{sheet:"Old",cell:"B10"}};
+  r.occupancy=r.occupancy.map(o=>({...o,[stable]:1400}));
+  r.priceCells!.push(...[single,family].map(x=>({from:x.from,to:x.to,combination:{label:x.combination},amount:x.amount,
+    currency:x.currency,source:x.source})));
+  const changes=[{rowId:"single",before:single,after:{...single,amount:"725.00",source:{sheet:"New",cell:"C9"}}},
+    {rowId:"family",before:family,after:{...family,amount:"1450.00",source:{sheet:"New",cell:"C10"}}}];
+  const projected=projectApprovedRevision(original,changes).rooms[0]!;
+  assert.deepEqual(projected.prices,["1000.00","1000.00"]);
+  assert.deepEqual(projected.occupancy,[{dbl:1000,sgl:725,[stable]:1450},{dbl:1000,sgl:725,[stable]:1450}]);
+  assert.equal(original.rooms[0]!.priceCells![2]!.amount,"1400.00");
+  assert.deepEqual(projected.priceCells![2]!.source,{sheet:"New",cell:"C10"});
+});

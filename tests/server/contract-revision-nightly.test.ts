@@ -7,6 +7,7 @@ const chosen: RevisionPriceChange = {rowId:"first",before:row,after:{...row,amou
 const night = (date: string, extra: Partial<RevisionInventoryNight> = {}): RevisionInventoryNight =>
   ({contractId:"contract",ratePlanId:"plan-A",room:"A",board:"AI",currency:"EUR",date,price:"1000.00",
     occupancy:{dbl:1000,sgl:800,pax3:1400},...extra});
+import { contractOccupancyKey, priceForOccupancy } from "../../server/occupancy-pricing";
 const start="2027-04-01", next="2027-04-02";
 test("S1.41 approved double price changes only exact dated rows and leaves other room combinations unchanged",()=>{
   const input=[night(start),night(next),night("2027-04-03"),night(start,{contractId:"other"}),night(next,{room:"B",ratePlanId:"plan-B"})];
@@ -31,4 +32,36 @@ test("S1.41 existing past and invalid calendar dates are not backfilled by appro
   assert.deepEqual(prepareRevisionNightlyPrices("contract",next,[chosen],[night(start),night(next)]),{ok:false,error:"REVISION_INVALID_PERIOD"});
   const invalid={...chosen,before:{...row,from:"2027-02-31"},after:{...chosen.after,from:"2027-02-31"}};
   assert.deepEqual(prepareRevisionNightlyPrices("contract","2027-01-01",[invalid],[]),{ok:false,error:"REVISION_INVALID_PERIOD"});
+});
+
+test("S1.41 single, triple and explicit family prices share the exact same night without altering the double base",()=>{
+  const label="2 Adults + 1 Child (3-11.99) + 1 Infant (0-2)";
+  const familyKey=contractOccupancyKey(label);assert.ok(familyKey);
+  const rates={dbl:1000,sgl:800,pax3:1400,[familyKey]:1500};
+  const change=(combination:string,old:string,value:string):RevisionPriceChange=>({
+    rowId:combination,before:{...row,combination,amount:old},after:{...row,combination,amount:value},
+  });
+  const computed=prepareRevisionNightlyPrices("contract",start,[
+    change("SINGLE","800.00","810.00"),change("3 ADL","1400.00","1420.00"),change(label,"1500.00","1550.00"),
+  ],[night(start,{occupancy:rates}),night(next,{occupancy:rates})]);
+  assert.equal(computed.ok,true);
+  if(!computed.ok)return;
+  assert.equal(computed.updates.length,2);
+  for(const d of computed.updates){
+    assert.equal(d.nextPrice,"1000.00");
+    assert.deepEqual(d.nextOccupancy,{dbl:1000,sgl:810,pax3:1420,[familyKey]:1550});
+    assert.equal(priceForOccupancy(d.nextOccupancy,2,[11,1]),1550);
+    assert.equal(priceForOccupancy(d.nextOccupancy,2,[12,1]),null);
+  }
+  assert.equal(rates[familyKey],1500);
+});
+test("S1.41 overlap in unordered child and infant age bands requires manual reconciliation",()=>{
+  const label="2 Adults + 1 Child (3-11.99) + 1 Infant (0-2)";
+  const conflicting="2 Adults + 1 Infant (0-1) + 1 Child (7-12)";
+  const familyKey=contractOccupancyKey(label), sibling=contractOccupancyKey(conflicting);
+  assert.ok(familyKey&&sibling);
+  const c={rowId:"family",before:{...row,combination:label,amount:"1100.00"},after:{...row,combination:label,amount:"1200.00"}};
+  const occ={dbl:1000,[familyKey]:1100,[sibling]:1100};
+  assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,{occupancy:occ}),night(next,{occupancy:occ})]),
+    {ok:false,error:"REVISION_UNSUPPORTED_RATE"});
 });

@@ -1,35 +1,41 @@
 // Durable history projection for an explicit, selected Excel price revision. Kept separate from new imports.
 import type { PoolClient } from "pg";
 import type { HotelPlan } from "./plan";
-import { nights } from "./plan";
+import { prepareRevisionNightlyPrices } from "./revision-nightly";
 import type { RevisionPriceChange } from "./revision-approval";
 import { ExcelRevisionStopped } from "./revision-transaction";
 
 export function projectApprovedRevision(previous: HotelPlan, changes: readonly RevisionPriceChange[]): HotelPlan {
   const next = structuredClone(previous);
-  const touched = new Set<string>();
+
+  const contractId="projection";
+  const inventory=next.rooms.flatMap(room=>room.dates.map((date,i)=>({
+    contractId,ratePlanId:room.name,room:room.name,board:next.concept,currency:next.currency,date,
+    price:room.prices[i]!,occupancy:room.occupancy[i]??null,
+  })));
+  const planned=prepareRevisionNightlyPrices(contractId,"0001-01-01",changes,inventory);
+  if(!planned.ok)throw new ExcelRevisionStopped(planned.error);
+  const rooms=new Map(next.rooms.map(room=>[room.name,room]));
+  const updated=new Set<string>();
+  for(const write of planned.updates){
+    const room=rooms.get(write.ratePlanId)!, index=room.dates.indexOf(write.date);
+    room.prices[index]=write.nextPrice;
+    room.occupancy[index]=write.nextOccupancy;
+    updated.add(room.name);
+  }
   for (const {before,after} of changes) {
-    const rooms = next.rooms.filter(r => r.name === before.room);
-    const stay = nights(before.from,before.to);
-    if (rooms.length !== 1 || !stay || next.concept !== before.board || next.currency !== before.currency)
-      throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
-    const room = rooms[0]!;
-    const cells = room.priceCells ?? [];
-    const indices = cells.flatMap((cell,index) => (
+    const room=rooms.get(before.room);
+    if(!room)throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
+    const cells=room.priceCells??[];
+    const indices=cells.flatMap((cell,index)=>(
       cell.from===before.from && cell.to===before.to && cell.currency===before.currency && cell.combination.label===before.combination &&
       cell.amount===before.amount && cell.source.sheet===before.source.sheet && cell.source.cell===before.source.cell ? [index] : []));
-    if (indices.length!==1) throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
-    const position = indices[0]!;
-    const touchedDates = new Map(room.dates.map((d,i) => [d,i]));
-    for (const date of stay) {
-      const n = touchedDates.get(date), key = JSON.stringify([room.name,date]);
-      if (n===undefined || touched.has(key) || room.prices[n]!==before.amount || room.occupancy[n]?.dbl!==Number(before.amount))
-        throw new ExcelRevisionStopped("REVISION_NIGHT_CHANGED");
-      touched.add(key);
-      room.prices[n]=after.amount;
-      room.occupancy[n]={...room.occupancy[n]!,dbl:Number(after.amount)};
-    }
+    if(indices.length!==1)throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
+    const position=indices[0]!;
     cells[position]={...cells[position]!,amount:after.amount,source:{...after.source}};
+  }
+  for(const name of updated){
+    const room=rooms.get(name)!;
     room.occupancyPrices=[...new Map(room.occupancy.filter((o):o is Record<string,number>=>o!==null).map(o=>[JSON.stringify(o),o])).values()];
   }
   return next;

@@ -296,7 +296,7 @@ export function contractRevisionPanel(contractId, contractName){
         const item=node('li');
         item.append(node('strong',t(kinds[d.kind]||'ci.revisionUnread')));
         if(data.unresolvedCount===0 && d.kind==='price' && d.system?.length===1 && d.workbook?.length===1 &&
-           /^(?:double|dbl)(?: room)?$/i.test(d.system[0].combination) && /^[0-9a-f]{64}$/.test(d.rowId)){
+           d.supportedPrice===true && /^[0-9a-f]{64}$/.test(d.rowId)){
           const label=node('label'), option=node('input');option.type='checkbox';option.value=d.rowId;
           option.dataset.testid='excel-revision-select-row'; label.append(option,node('span',t('ci.revisionSelect')));
           item.append(label);options.push(option);

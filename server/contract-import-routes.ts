@@ -12,6 +12,7 @@ import { h, ownedHotel, productParentAgencyId, productReaders, productWriters, u
 import { compareContractRevision, type RevisionRate } from "./contract-import/revision-diff";
 import { identifyRevisionChange, planApprovedRevision, revisionPreviewVersion, revisionSelectionVersion } from "./contract-import/revision-approval";
 import { commitApprovedExcelPrices, ExcelRevisionStopped } from "./contract-import/revision-transaction";
+import { prepareRevisionNightlyPrices, revisionOccupancyKey } from "./contract-import/revision-nightly";
 import { finalizeApprovedRevisionVersion, projectApprovedRevision } from "./contract-import/revision-version";
 import { UUID_RE, validateRatePlanTerms } from "./validation";
 import { detectPriceAnomalies, type ComparablePrice, type PriceAnomaly } from "./contract-import/price-review";
@@ -326,7 +327,8 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };
   return { snapshot, previous, inventory, priorImportId: baseline.id, expectedRatePlans: ratePlans.map(r => r.id),
     response: { contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
-      version: revisionPreviewVersion(snapshot), unresolvedCount: snapshot.unresolvedCount, differences: differences.map(row => ({ ...row, rowId: identifyRevisionChange(row) })),
+      version: revisionPreviewVersion(snapshot), unresolvedCount: snapshot.unresolvedCount, differences: differences.map(row => ({ ...row, rowId: identifyRevisionChange(row),
+        supportedPrice:row.kind==='price' && row.system.length===1 && row.workbook.length===1 && Boolean(revisionOccupancyKey(row.system[0]!.combination)) })),
       capacities, unread, questions, warnings: grid.warnings } };
 }
 
@@ -369,6 +371,11 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-prepare", ...
     const needsSecond = !checked.ok && checked.error === "REVISION_PRICE_REVIEW_REQUIRED";
     if (!checked.ok && !needsSecond) throw httpError(409, checked.error);
     const proof = revisionSelectionVersion(read.snapshot,selectedRowIds);
+    // Validate the write scope before archiving a pending change. This does not grant the second approval.
+    const candidates=planApprovedRevision(read.snapshot,{...input,verifiedSecondApproval:proof});
+    if(!candidates.ok)throw httpError(409,candidates.error);
+    const projected=prepareRevisionNightlyPrices(id,new Date().toISOString().slice(0,10),candidates.changes,read.inventory);
+    if(!projected.ok)throw httpError(409,projected.error);
     const metadata = { kind:REVISION_DRAFT_KIND, targetContractId:id, version, selectedRowIds, proof, needsSecond };
     const row = (await client.query(`INSERT INTO contract_imports(owner_agency_id,uploaded_by,file_name,file_sha256,preview)
       VALUES($1,$2,'excel-revision.xlsx',$3,$4::jsonb) RETURNING id`,
