@@ -252,6 +252,15 @@ test("S1-375 a room without a stated capacity is asked and the confirm writes no
   assert.equal(refused.body.rooms.length, hotel.capacityMissing.length);
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
 
+  // The stored hint can be absent in a preview created before the capacity feature.
+  const stored = (await pool.query("SELECT preview FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].preview;
+  delete stored.capacityMissing;
+  await pool.query("UPDATE contract_imports SET preview=$2 WHERE id=$1", [pre.body.importId, JSON.stringify(stored)]);
+  const stale = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0] });
+  assert.equal(stale.status, 400, JSON.stringify(stale.body));
+  assert.equal(stale.body.error, "ROOM_CAPACITY_REQUIRED");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "stale preview cannot bypass capacity");
+
   const bad = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
     { ...terms, hotels: [0], capacities: capacitiesFor(pre, 0, { adults: 0, children: 0, infants: 0 }) });
   assert.equal(bad.status, 400);

@@ -468,3 +468,22 @@ test("S1-378 Sejour's exact two-adult source row wins over the generic room amou
   assert.equal(priceForOccupancy(family.occupancy[0], 2, []), 600);
   assert.equal(family.prices[0], "600.00", "nightly base agrees with the exact adult row");
 });
+
+test("S1-374 Rixos capacity comes from the workbook's explicit combination rule, with its source", () => {
+  for (const [file, roomName, ruleCell, expected] of [
+    ["rixos-premium-belek-s26.xlsx", "DELUXE ROOM GARDEN VIEW", "B96", { adults: 3, children: 2, infants: 1 }],
+    ["rixos-sungate-s26.xlsx", "GRAND KING SUITE", "A176", { adults: 6, children: 2, infants: 1 }],
+  ] as const) {
+    const contract = read(file);
+    const room = contractToGrid(contract).hotels[0]!.rooms.find(r => r.name === roomName)!;
+    assert.deepEqual(room.capacity, expected);
+    assert.equal(room.header?.capacityEvidence?.rule.cell, ruleCell);
+    assert.ok(room.header?.capacityEvidence?.priceCells.length);
+    // Removing the contractual authority is not equivalent to setting a guessed capacity.
+    const unverified = structuredClone(contract);
+    delete unverified.hotels[0]!.listedCombinationsSetCapacity;
+    assert.equal(contractToGrid(unverified).hotels[0]!.rooms.find(r => r.name === roomName)!.capacity, null);
+  }
+  const superior = contractToGrid(read("rixos-premium-belek-s26.xlsx")).hotels[0]!.rooms.find(r => r.name === "SUPERIOR SUITE");
+  assert.equal(superior?.capacity, null, "the unclear up-to-pax + child unit remains unresolved");
+});

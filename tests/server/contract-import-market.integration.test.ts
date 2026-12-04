@@ -221,7 +221,8 @@ test("Q4-T1b a re-import with a new MARKET replaces the old include rule: one FR
   const second = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
     [first.owner_agency_id, first.uploaded_by, "contract-fr.xlsx", first.file_sha256, JSON.stringify(preview)])).rows[0].id;
-  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA, terms);
+  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA,
+    { ...terms, capacities: [{ hotel: "HOTEL DE", name: "STANDARD ROOM", adults: 2 }] });
   assert.equal(again.status, 200, JSON.stringify(again.body));
   const rules = await rulesWithContract();
   assert.equal(rules.length, 1, "the stale DE rule is gone");

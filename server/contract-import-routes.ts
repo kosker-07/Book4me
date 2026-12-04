@@ -367,7 +367,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
             `INSERT INTO rate_plans(room_id, board_name, currency, cancellation_policy, payment_terms, import_meta)
              VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb) RETURNING id`,
             [room.id, (p.concept || "Contract rate").slice(0, 200), p.currency, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms),
-             JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [] })])).rows[0];
+             JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [], capacityEvidence: r.header?.capacityEvidence })])).rows[0];
           // A trigger attaches every new rate plan to the hotel's default contract; move it to this import's contract.
           await client.query("UPDATE contract_rate_plans SET contract_id = $2 WHERE rate_plan_id = $1", [plan.id, contract.id]);
           ratePlans++;
@@ -376,7 +376,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
           await client.query(`UPDATE rate_plans SET cancellation_policy = $2::jsonb, payment_terms = $3::jsonb,
                       import_meta = COALESCE(import_meta, '{}'::jsonb) || $4::jsonb WHERE id = $1`,
             [plan.id, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms),
-              JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [] })]);
+              JSON.stringify({ source: "excel-import", importId: id, occupancyPrices: r.occupancyPrices, priceCells: r.priceCells ?? [], capacityEvidence: r.header?.capacityEvidence })]);
         }
         await client.query(
           `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices, min_stay, release_days)
