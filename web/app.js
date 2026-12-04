@@ -1524,7 +1524,7 @@ async function cancelBooking(id) {
   const valid = c && Number.isFinite(c.freeUntilDays) && c.freeUntilDays >= 0 &&
     ["nights", "percent"].includes(c.penaltyType) && Number.isFinite(c.penaltyValue) && c.penaltyValue >= 0;
   const terms = valid ? tf("booking.cancelTerms", { days: c.freeUntilDays, fee: c.penaltyType === "percent" ? c.penaltyValue + "%" : tf("booking.cancelNights", { n: c.penaltyValue }) }) : t("booking.cancelTermsUnavailable");
-  askInline(t("booking.cancelConfirm") + " " + terms, async () => {
+  askInline(t("booking.cancelConfirm"), async () => {
     try {
       await api("/api/agency/bookings/" + id + "/cancel", { method: "POST", body: {} });
     } catch (error) {
@@ -1533,7 +1533,7 @@ async function cancelBooking(id) {
     }
     await bookingDetail(id);
     message(t("booking.cancelSuccess"));
-  });
+  }, { detail: terms, muted: !valid });
 }
 function selectBox(labelText, testid) {
   const label = document.createElement("label");
@@ -2770,8 +2770,9 @@ const choice = (label, name, rows, selected = "") => [
   "select",
   { options: rows, selected },
 ];
-const askInline = (title, action) => {
+const askInline = (title, action, { detail, muted = false } = {}) => {
   const root = el("div", { cls: "notice" }, [node("p", title)]);
+  if (detail) root.append(node("p", detail, muted ? "muted" : ""));
   const controls = el("div", { cls: "actions" }, [
     btn(
       "Onayla",
