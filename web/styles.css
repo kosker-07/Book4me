@@ -1221,3 +1221,11 @@ body.app-stage{--glass-blur:20px}
   .sidebar{top:109px;}
   .layout,.login-wrap{min-height:calc(100vh - 109px);}
 }
+
+/* #1610 compact finance filters */
+.finance-filters{display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:nowrap;}
+.finance-filters select,.finance-filters input,.finance-filters>button{min-height:32px;height:32px;font-size:13px;padding:4px 8px;}
+.finance-filters select,.finance-filters .b4b-date-anchor{min-width:0;flex:1;}
+.finance-filters .b4b-date-anchor input{width:100%;}
+.finance-filters>button{flex-shrink:0;}
+@media(max-width:600px){.finance-filters{flex-wrap:wrap;}.finance-filters .b4b-date-anchor{flex-basis:100%;}}
