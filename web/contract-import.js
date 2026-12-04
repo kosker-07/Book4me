@@ -291,10 +291,16 @@ export function contractRevisionPanel(contractId, contractName){
       if(data.contractId!==contractId||data.readOnly!==true||!Array.isArray(data.differences))throw Error('invalid preview response');
       const kinds={price:'ci.revisionPrice',currency:'ci.revisionCurrency',added:'ci.revisionAdded',removed:'ci.revisionRemoved',
         ambiguous:'ci.revisionAmbiguous',unread:'ci.revisionUnread'};
-      const rows=node('ul');
+      const rows=node('ul'), options=[];
       for(const d of data.differences){
         const item=node('li');
         item.append(node('strong',t(kinds[d.kind]||'ci.revisionUnread')));
+        if(data.unresolvedCount===0 && d.kind==='price' && d.system?.length===1 && d.workbook?.length===1 &&
+           /^(?:double|dbl)(?: room)?$/i.test(d.system[0].combination) && /^[0-9a-f]{64}$/.test(d.rowId)){
+          const label=node('label'), option=node('input');option.type='checkbox';option.value=d.rowId;
+          option.dataset.testid='excel-revision-select-row'; label.append(option,node('span',t('ci.revisionSelect')));
+          item.append(label);options.push(option);
+        }
         for(const [label,values] of [['ci.revisionCurrent',d.system],['ci.revisionWorkbook',d.workbook]]){
           for(const v of values||[]){
             const source=v.source?.sheet&&v.source?.cell?' ('+v.source.sheet+'!'+v.source.cell+')':'';
@@ -312,6 +318,54 @@ export function contractRevisionPanel(contractId, contractName){
       const notes=[...(data.unread||[]),...(data.questions||[]),...(data.warnings||[])];
       for(const row of notes)result.append(node('p',[row.sheet,row.cell,row.message||row.value||row.code].filter(Boolean).join(' · '),'danger'));
       if(!data.differences.length&&!data.capacities?.length&&!notes.length)result.append(node('p',t('ci.revisionNoDifference')));
+      if(options.length){
+        const payloadFile=file.i.files[0], action=node('div'), status=node('p');
+        const prepared=node('button',t('ci.revisionPrepare'),'primary');
+        const second=node('button',t('ci.revisionSecondApproval'),'primary');
+        const apply=node('button',t('ci.revisionApply'),'primary');
+        for(const [b,n] of [[prepared,'prepare'],[second,'second'],[apply,'apply']]){b.type='button';b.dataset.testid='excel-revision-'+n;}
+        let session=null,running=false,applied=false,priceApproved=false;
+        const chosen=()=>options.filter(o=>o.checked).map(o=>o.value);
+        const sync=()=>{
+          prepared.disabled=running||!chosen().length||Boolean(session);
+          second.hidden=!session?.needsSecond||priceApproved||applied;
+          apply.hidden=!session||(session.needsSecond&&!priceApproved)||applied;
+          second.disabled=apply.disabled=running;
+          for(const option of options)option.disabled=running||Boolean(session);
+        };
+        const call=async(part,body,headers)=>{
+          const r=await fetch('/api/admin/contracts/'+encodeURIComponent(contractId)+'/excel-revision-'+part,{
+            method:'POST',body,credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'bed4book',...headers}
+          });
+          const value=await r.json();
+          if(!r.ok){const message={REVISION_PREVIEW_STALE:'ci.revisionLiveDrift',REVISION_NIGHT_CHANGED:'ci.revisionLiveDrift',
+            REVISION_FILE_ALREADY_APPLIED:'ci.revisionAlreadyApplied',REVISION_UNSUPPORTED_RATE:'ci.revisionUnsupported'}[value.error];throw Error(t(message||'ci.revisionFailed'));}
+          return value;
+        };
+        const act=operation=>async()=>{
+          if(running||applied||!result.isConnected)return;
+          running=true;file.i.disabled=true;submit.disabled=true;sync();
+          try{await operation();}catch(e){status.textContent=e.message||t('ci.revisionFailed');}
+          finally{running=false;file.i.disabled=false;submit.disabled=!file.i.files?.length;sync();}
+        };
+        prepared.onclick=act(async()=>{
+          session=await call('prepare',payloadFile,{'Content-Type':'application/octet-stream','X-Revision-Version':data.version,
+            'X-Revision-Selection':JSON.stringify(chosen())});
+          status.textContent=t('ci.revisionPrepared');
+        });
+        const command=()=>JSON.stringify({revisionId:session.revisionId,version:session.version,approve:true});
+        second.onclick=act(async()=>{
+          await call('price-review',command(),{'Content-Type':'application/json'});
+          priceApproved=true;status.textContent=t('ci.revisionSecondRecorded');
+        });
+        apply.onclick=act(async()=>{
+          const done=await call('apply',command(),{'Content-Type':'application/json'});
+          if(done.contractId!==contractId||!done.versionId||!Number.isInteger(done.updatedNights))throw Error(t('ci.revisionFailed'));
+          applied=true;status.textContent=t('ci.revisionApplied')+' '+done.updatedNights;
+        });
+        for(const option of options)option.onchange=sync;
+        action.append(prepared,second,apply,status);result.append(action);sync();
+      }
     }catch{result.append(node('p',t('ci.revisionFailed'),'danger'));}
     finally{busy=false;file.i.disabled=false;submit.disabled=!file.i.files?.length;}
   };

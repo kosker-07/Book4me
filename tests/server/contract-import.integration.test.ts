@@ -638,6 +638,40 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   const drift = await call("POST", path, w.t.masterA, source);
   assert.equal(drift.status, 409);
   assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
+  await pool.query("UPDATE inventory_daily SET price=1000 WHERE stay_date='2027-04-01'");
+  const revision = data("1200");
+  const prepared = await fetch(base+`/api/admin/contracts/${id}/excel-revision-prepare`,{
+    method:"POST",headers:{authorization:"Bearer "+w.t.masterA,"content-type":"application/octet-stream",
+      "x-revision-version":replacement.body.version,
+      "x-revision-selection":JSON.stringify(replacement.body.differences.map((d:{rowId:string})=>d.rowId))},
+    body:new Uint8Array(revision),
+  });
+  const review = await prepared.json() as any;
+  assert.equal(prepared.status,201,JSON.stringify(review));
+  assert.equal(review.needsSecond,true);
+  assert.equal(review.applied,false);
+  const command={revisionId:review.revisionId,version:review.version,approve:true};
+  const legacy=await call("POST",`/api/contracts/import/${review.revisionId}/confirm`,w.t.masterA,terms);
+  assert.equal(legacy.status,409);
+  assert.equal(legacy.body.error,"REVISION_USE_SEPARATE_APPROVAL");
+  const preApprove=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(preApprove.status,409);
+  assert.equal(preApprove.body.error,"REVISION_PRICE_REVIEW_REQUIRED");
+  const second=await call("POST",`/api/admin/contracts/${id}/excel-revision-price-review`,w.t.masterA,command);
+  assert.equal(second.status,200,JSON.stringify(second.body));
+  assert.equal(second.body.applied,false);
+  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1000.00"}]);
+  const done=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(done.status,200,JSON.stringify(done.body));
+  assert.equal(done.body.updatedNights,3);
+  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1200.00"}]);
+  const repeated=await call("POST",path,w.t.masterA,revision);
+  assert.equal(repeated.status,200,JSON.stringify(repeated.body));
+  assert.deepEqual(repeated.body.differences,[]);
+  const replay=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(replay.status,404);
+  const originalStored=await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[review.revisionId]);
+  assert.deepEqual(originalStored.rows[0].workbook,revision);
 });
 
 test("S1-448 approved price revision changes new searches while existing booking and a failed archive stay unchanged", { skip }, async () => {
