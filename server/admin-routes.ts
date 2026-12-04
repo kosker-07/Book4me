@@ -366,9 +366,9 @@ adminRouter.post("/api/admin/rooms/:id/rate-plans", ...productWriters, h(async (
   const id = randomUUID();
   await withTransaction(async client => {
     await client.query(
-      `INSERT INTO rate_plans(id, room_id, board_name, currency, cancellation_policy, payment_terms, sales_conditions, import_meta)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb)`,
-      [id, roomId, boardName.trim(), currency, JSON.stringify(cancellationPolicy || {}), JSON.stringify(paymentTerms || {}), JSON.stringify(salesConditions || {}), JSON.stringify({ source: "manual" })]);
+      `INSERT INTO rate_plans(id, room_id, board_name, currency, cancellation_policy, payment_terms, sales_conditions)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb)`,
+      [id, roomId, boardName.trim(), currency, JSON.stringify(cancellationPolicy || {}), JSON.stringify(paymentTerms || {}), JSON.stringify(salesConditions || {})]);
     // the rate plan joined the hotel's default general-market contract (trigger); move it if a contract was given
     if (contractId !== undefined) await client.query("UPDATE contract_rate_plans SET contract_id = $2 WHERE rate_plan_id = $1", [id, contractId]);
     const contract = (await client.query("SELECT contract_id FROM contract_rate_plans WHERE rate_plan_id = $1", [id])).rows[0]?.contract_id ?? null;

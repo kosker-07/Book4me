@@ -129,7 +129,7 @@ test("S1-431g zero price is zero_or_missing_price", async () => {
 
 test("S1-431h no_source flags sourceless plans but excludes manual edits", async () => {
   // API-created plan gets source=manual automatically (no direct DB seeding of provenance)
-  const c1 = (await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
+  const c1 = (await buildWorld({ maxAdults: 3, boardName: "BB", importMeta: { source: "manual" }, price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
   const r1 = await call("GET", "/api/admin/contracts/" + c1 + "/health", tA);
   assert.ok(!findingTypes(r1.body).includes("no_source"), "API-created plan must not be no_source: " + findingTypes(r1.body));
   // explicitly sourceless plan is flagged
