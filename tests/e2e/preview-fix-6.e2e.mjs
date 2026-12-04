@@ -65,6 +65,7 @@ try {
     await page.getByTestId("booking-submit").click();
     expect(requests).toHaveLength(0);
     expect(await first.evaluate(n=>n.validity.valueMissing)).toBe(true);
+    expect(await first.evaluate(n=>n.validationMessage)).toBe({"tr-TR":"Bu alan zorunludur.","en-US":"This field is required.","ar-SA":"هذا الحقل مطلوب.","ru-RU":"Это обязательное поле."}[locale]);
     await first.fill("Test");
     await page.getByTestId("guest-lastName").fill("Guest");
     await page.getByTestId("guest-email").fill("test@example.com");
