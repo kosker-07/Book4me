@@ -95,12 +95,15 @@ export function countryMultiPicker({label,name,value=[]}) {
   const heading = document.createElement("span"); heading.textContent = label;
   const select = document.createElement("select");
   select.setAttribute("aria-label", label);
+  const search = document.createElement("input"); search.type = "search"; search.autocomplete = "off";
+  const prompts = {tr:"Ülke ara",en:"Search countries",ar:"ابحث عن دولة",ru:"Поиск страны"};
+  search.placeholder = prompts[lang] || prompts.en; search.setAttribute("aria-label",search.placeholder);
   const chips = document.createElement("div");
   chips.style.cssText = "display:flex;flex-wrap:wrap;gap:6px";
   const hidden = document.createElement("input"); hidden.type = "hidden"; hidden.name = name;
   const draw = () => {
     const empty = new Option("—", "");
-    select.replaceChildren(empty, ...list.filter(c => !selected.has(c.code)).map(c => new Option(c.name,c.code)));
+    select.replaceChildren(empty, ...list.filter(c => !selected.has(c.code) && fold(c.name,lang).includes(fold(search.value,lang))).map(c => new Option(c.name,c.code)));
     chips.replaceChildren(...Array.from(selected, code => {
       const button = document.createElement("button"); button.type = "button"; button.className = "ghost sm";
       const country = countryName(code,lang);
@@ -112,5 +115,6 @@ export function countryMultiPicker({label,name,value=[]}) {
     hidden.value = JSON.stringify([...selected]);
   };
   select.addEventListener("change", () => { if(select.value) selected.add(select.value); draw(); });
-  wrap.append(heading,select,chips,hidden); draw(); return wrap;
+  search.addEventListener("input",draw);
+  wrap.append(heading,search,select,chips,hidden); draw(); return wrap;
 }
