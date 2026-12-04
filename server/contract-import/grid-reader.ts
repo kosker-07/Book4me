@@ -663,8 +663,6 @@ function readSheet(s: Sheet): ContractHotel | null {
       for (let j = 0; j < room.periods.length; j++) {
         const p = base[j]!;
         const target = room.periods[j]!;
-        // Skip closed periods (marked from CLOSED_DAYS notes)
-        if (target.status === "closed") continue;
         for (let c = p.startCol; c <= p.endCol; c++) {
           const raw = cell(s, r, c);
           if (!raw) continue;
@@ -675,8 +673,12 @@ function readSheet(s: Sheet): ContractHotel | null {
             if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
             continue;
           }
-          const status = target.status as "open" | "closed" | "close_out" | "on_request" | "ask_and_sale";
-          if (status === "closed" || status === "close_out" || status === "on_request") continue;
+          if (n === 1000 || n === 2000) {
+            target.status = "closed";
+            target.prices = {};
+            continue;
+          }
+          if (target.status === "closed" || target.status === "close_out" || target.status === "on_request") continue;
           target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
         }
       }
