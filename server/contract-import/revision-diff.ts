@@ -12,6 +12,14 @@ const date = (s: string) => {
   const value = new Date(s + "T00:00:00Z");
   return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === s;
 };
+/** Exact, scale-independent identity; never rounds a real price difference. */
+export function revisionDecimalIdentity(s: string): string | null {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+  if (!m) return null;
+  const integer = m[1]!.replace(/^0+(?=\d)/, "");
+  const fraction = (m[2] ?? "").replace(/0+$/, "");
+  return fraction ? `${integer}.${fraction}` : integer;
+}
 const cents = (s: string): bigint | null => {
   const parsed = /^(\d{1,14})(?:\.(\d{1,2}))?$/.exec(s);
   return parsed ? BigInt(parsed[1]!) * 100n + BigInt((parsed[2] ?? "").padEnd(2, "0")) : null;

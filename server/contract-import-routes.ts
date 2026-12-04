@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, ownedHotel, productParentAgencyId, productReaders, productWriters, uploadOwnerAgencyId } from "./admin-routes";
-import { compareContractRevision, type RevisionRate } from "./contract-import/revision-diff";
+import { compareContractRevision, revisionDecimalIdentity, type RevisionRate } from "./contract-import/revision-diff";
 import { identifyRevisionChange, planApprovedRevision, revisionPreviewVersion, revisionSelectionVersion } from "./contract-import/revision-approval";
 import { commitApprovedExcelPrices, ExcelRevisionStopped } from "./contract-import/revision-transaction";
 import { prepareRevisionNightlyPrices, revisionOccupancyKey } from "./contract-import/revision-nightly";
@@ -331,7 +331,10 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     const room = byRoom.get(key(row.name))!, days = byPlan.get(row.id);
     return !days || days.size !== room.dates.length || room.dates.some((d, i) => {
       const live = days.get(d);
-      return !live || live.amount !== room.prices[i] || occupancy(live.occupancy) !== occupancy(room.occupancy[i] ?? null);
+      if (!live) return true;
+      const amount = revisionDecimalIdentity(live.amount);
+      return amount === null || amount !== revisionDecimalIdentity(room.prices[i]!) ||
+        occupancy(live.occupancy) !== occupancy(room.occupancy[i] ?? null);
     });
   })) throw httpError(409, "REVISION_LIVE_PRICE_DRIFT");
 
@@ -367,7 +370,7 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
   fingerprint.update(JSON.stringify([baseline.id,target.status,ratePlans.map(p=>[p.id,p.board_name,p.currency,p.active,
     p.cancellation_policy,p.payment_terms,p.adults,p.children,p.infants])])+"\n");
   for(const n of [...daily].sort((a,b)=>a.rate_plan_id.localeCompare(b.rate_plan_id)||a.day.localeCompare(b.day)))
-    fingerprint.update(JSON.stringify([n.rate_plan_id,n.day,n.amount,occupancy(n.occupancy),n.allotment,n.min_stay,n.release_days])+"\n");
+    fingerprint.update(JSON.stringify([n.rate_plan_id,n.day,revisionDecimalIdentity(n.amount),occupancy(n.occupancy),n.allotment,n.min_stay,n.release_days])+"\n");
   const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"),
     baselineIdentity:fingerprint.digest("hex"),differences,
     unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };

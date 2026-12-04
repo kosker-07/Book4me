@@ -638,7 +638,11 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   const drift = await call("POST", path, w.t.masterA, source);
   assert.equal(drift.status, 409);
   assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
+  // PostgreSQL may store the restored amount with integer scale even though its money value is unchanged.
   await pool.query("UPDATE inventory_daily SET price=1000 WHERE stay_date='2027-04-01'");
+  const sameRestoredPrice = await call("POST", path, w.t.masterA, data("1200"));
+  assert.equal(sameRestoredPrice.status, 200, JSON.stringify(sameRestoredPrice.body));
+  assert.equal(sameRestoredPrice.body.version, replacement.body.version, "equal amounts keep the earlier review version");
   const revision = data("1200");
   const revisionName = "Sezon revizyon 2027.xlsx";
   const prepared = await fetch(base+`/api/admin/contracts/${id}/excel-revision-prepare`,{
@@ -733,7 +737,8 @@ test("S1-448 approved price revision changes new searches while existing booking
   const booked=await fetch(base+"/api/agency/bookings",{method:"POST",headers:{authorization:"Bearer "+w.t.subA,
     "content-type":"application/json","Idempotency-Key":randomUUID()},body:JSON.stringify({
       quoteId:original.quoteId,guest:{firstName:"Test",lastName:"Guest",...guest,email:"guest@test.local",phone:"+905551112233",nationality:"TR"},
-      otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}]
+      otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}],
+      operationNote:"Excel revision regression fixture"
     })});
   const booking=await booked.json() as any;
   assert.equal(booked.status,201,JSON.stringify(booking));
@@ -796,5 +801,6 @@ test("S1-432 historical merged cache is revalidated from original Excel without 
   const unsafe=await call("POST",path,w.t.masterA,bytes);
   assert.equal(unsafe.status,409);
   assert.equal(unsafe.body.error,"REVISION_LIVE_PRICE_DRIFT");
-  assert.equal((await pool.query("SELECT price::text FROM inventory_daily WHERE stay_date='2027-04-01'")).rows[0].price,"70.00");
+  const liveAmount = (await pool.query("SELECT price FROM inventory_daily WHERE stay_date='2027-04-01'")).rows[0].price;
+  assert.equal(Number(liveAmount),70,"the blocked preview must not rewrite the real mismatched amount");
 });
