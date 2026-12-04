@@ -45,10 +45,16 @@ async function world() {
   }
   const pre = await request("POST", "/api/contracts/import/preview", t.master!, CRYSTAL);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
-  const deluxe = pre.body.hotels.find((h: any) => h.name === "CRYSTAL DE LUXE").index;
-  assert.equal((await request("POST", `/api/contracts/import/${pre.body.importId}/confirm`, t.master!, { ...VALID_TERMS, hotels: [deluxe] })).status, 200);
+  const deluxe = pre.body.hotels.find((h: any) => h.name === "CRYSTAL DE LUXE");
+  assert.ok(deluxe, "the test workbook contains the intended hotel");
+  // Explicit values for this isolated positive fixture; real uploads still refuse missing capacity.
+  const capacities = (deluxe.capacityMissing as string[]).map(name => ({ hotel: deluxe.name, name, adults: 3, children: 2 }));
+  const confirmed = await request("POST", `/api/contracts/import/${pre.body.importId}/confirm`, t.master!,
+    { ...VALID_TERMS, hotels: [deluxe.index], capacities });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const actual = (await pool.query("SELECT max_adults, max_children FROM rooms WHERE name LIKE 'STANDARD ROOM LAND VIEW%'")).rows[0];
+  assert.deepEqual(actual, { max_adults: 3, max_children: 2 }, "the confirmed fixture capacity is stored, not patched afterward");
   await pool.query("UPDATE hotels SET status = 'active'");
-  await pool.query("UPDATE rooms SET max_adults = 3, max_children = 2");
   const plan = (await pool.query("SELECT p.id FROM rate_plans p JOIN rooms r ON r.id = p.room_id WHERE r.name LIKE 'STANDARD ROOM LAND VIEW%'")).rows[0].id;
   assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: plan, agencyId: sub, markupType: "percent", markupValue: 0 })).status, 201);
   const contract = (await pool.query("SELECT hc.id FROM hotel_contracts hc JOIN contract_rate_plans crp ON crp.contract_id = hc.id WHERE crp.rate_plan_id = $1", [plan])).rows[0].id;
