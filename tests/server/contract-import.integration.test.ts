@@ -34,7 +34,7 @@ function createPeninsulaMissingDbl(): Buffer {
     entriesArray.push({ name, data });
   }
   
-  const locals: Buffer[] = [], centrals: Buffer[] = [];
+  const locals: Buffer[] = [];
   let offset = 0;
   for (const e of entriesArray) {
     const name = Buffer.from(e.name, "utf8");
@@ -48,22 +48,44 @@ function createPeninsulaMissingDbl(): Buffer {
     local.writeUInt32LE(crc32(e.data) >>> 0, 14);
     local.writeUInt32LE(e.data.length, 18);
     local.writeUInt32LE(e.data.length, 22);
-    locals.push(local);
-    centrals.push(Buffer.concat([Buffer.from([0x02, 0x00]), Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0x00, 0x00, 0x00])]));
-    offset += 30 + name.length + e.data.length;
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    name.copy(local, 30);
+    locals.push(local, e.data);
+
+    offset += local.length + e.data.length;
   }
   
+  const centrals: Buffer[] = [];
+  for (const e of entriesArray) {
+    const name = Buffer.from(e.name, "utf8");
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0, 14);
+    central.writeUInt32LE(crc32(e.data) >>> 0, 16);
+    central.writeUInt32LE(e.data.length, 20);
+    central.writeUInt32LE(e.data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset - (e.data.length + 30 + name.length), 42);
+    name.copy(central, 46);
+    centrals.push(central);
+  }
+  
+  const cd = Buffer.concat(centrals);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(0, 4);
-  end.writeUInt16LE(0, 6);
   end.writeUInt16LE(entriesArray.length, 8);
   end.writeUInt16LE(entriesArray.length, 10);
-  end.writeUInt32LE(locals.reduce((a, b) => a + b.length, 0), 12);
+  end.writeUInt32LE(cd.length, 12);
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(0, 20);
   
-  return Buffer.concat([...locals, ...centrals, ...entriesArray.map(e => e.data), end]);
+  return Buffer.concat([...locals, cd, end]);
 }
 
 const PENINSULA_MISSING_DBL = createPeninsulaMissingDbl();
@@ -239,8 +261,9 @@ test("X9 Sejour extra date range retains the primary price and allotment without
   assert.equal(byDay.has("2022-04-08"), false, "extra range end must be inclusive, not extended");
 });
 
-test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip }, async () => {
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
+  console.log('Preview response:', pre.status, JSON.stringify(pre.body).slice(0, 500));
   assert.equal(pre.status, 201);
   const questions = pre.body.questions ?? [];
   const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
