@@ -385,7 +385,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
             || Number(kept.max_infants) > (capacity.infants ?? 0))) capacityKept.push(r.name);
         }
         let plan = (await client.query(
-          "SELECT p.id, p.import_meta FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1 FOR UPDATE OF p", [room.id, contract.id])).rows[0];
+          "SELECT p.id, p.import_meta FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1", [room.id, contract.id])).rows[0];
         const nextDates = new Set(r.dates);
         const old = plan?.import_meta;
         // Only retire nights proven to be from this import and the same contract-owned rate plan.
@@ -414,6 +414,12 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
             [plan.id, JSON.stringify(b.cancellationPolicy), JSON.stringify(b.paymentTerms),
               metadata]);
         }
+        // Updating the actual omitted nights serializes with the existing conditional booking UPDATE.
+        // The closed-date marker keeps the night shut even if a later cancellation frees a room.
+        const removedDates = previousDates.filter(day => !nextDates.has(day));
+        if (removedDates.length) await client.query(
+          "UPDATE inventory_daily SET allotment = reserved WHERE rate_plan_id = $1 AND stay_date = ANY($2::date[])",
+          [plan.id, removedDates]);
         await client.query(
           `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices, min_stay, release_days)
            SELECT $1, d, p, a, o, m, rl FROM unnest($2::date[], $3::numeric[], $4::int[], $5::jsonb[], $6::smallint[], $7::smallint[]) AS t(d, p, a, o, m, rl)

@@ -854,9 +854,6 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   const digits = sale.minorUnits;
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
-  // Serialize a sale against an approved revision of this same rate plan. The subsequent
-  // nightly UPDATE then sees the current revision close markers, even for an older quote.
-  await client.query("SELECT id FROM rate_plans WHERE id = $1 FOR SHARE", [ratePlanId]);
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
     const updated = await client.query(

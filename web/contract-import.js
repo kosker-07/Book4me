@@ -51,7 +51,9 @@ function combinationRows(room){
   head.append(labels);const body=node('tbody');table.append(head,body);
   for(const p of prices){
     const tr=node('tr');tr.dataset.testid='cp-price';
-    const amount=node('td',p.amount+' '+p.currency);amount.dataset.testid='cp-amount';
+    const amount=node('td',p.amount+(p.currency?' '+p.currency:' · '+t('ci.priceCurrencyMissing')));
+    amount.dataset.testid='cp-amount';amount.dataset.amount=String(p.amount);amount.dataset.currency=p.currency||'';
+    if(!p.currency)amount.dataset.currencyMissing='true';
     const source=node('td',p.source.sheet+'!'+p.source.cell);source.dataset.testid='cp-src';
     tr.append(node('td',dateTR(p.from)+' – '+dateTR(p.to)),node('td',p.combination.label),amount,source);body.append(tr);
   }

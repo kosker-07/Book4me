@@ -57,7 +57,7 @@ try {
       const data = await preview.json();
       const expected = data.hotels.flatMap(h => h.rooms.flatMap(room => (room.prices ?? []).map(p =>
         tuple(room.roomType ?? room.name, dayFirst(p.from) + " – " + dayFirst(p.to), p.combination.label,
-          p.amount + " " + p.currency, p.source.sheet + "!" + p.source.cell)))).sort();
+          p.amount, p.currency || "", p.source.sheet + "!" + p.source.cell)))).sort();
       assert.ok(expected.length, `${file}: source-priced rows returned by real API`);
       const toggles = page.getByTestId("cp-room");
       // The inspected preview PR supplies these room rows and source badges. An older summary-only
@@ -70,11 +70,21 @@ try {
       const rendered = await page.getByTestId("cp-price").evaluateAll(rows => rows.map(row => JSON.stringify([
         row.closest('[data-testid="cp-room-prices"]')?.previousElementSibling?.querySelector("strong")?.textContent?.trim(),
         row.children[0]?.textContent?.trim(), row.children[1]?.textContent?.trim(),
-        row.querySelector('[data-testid="cp-amount"]')?.textContent?.trim(),
+        row.querySelector('[data-testid="cp-amount"]')?.dataset.amount,
+        row.querySelector('[data-testid="cp-amount"]')?.dataset.currency,
         row.querySelector('[data-testid="cp-src"]')?.textContent?.trim(),
       ])));
       assert.equal(await page.getByTestId("cp-price").filter({ visible: true }).count(), expected.length,
         `${file}: all rows are actually visible after expanding`);
+      const currencyDisplays = await page.getByTestId("cp-amount").evaluateAll(cells => cells.map(c =>
+        [c.dataset.amount, c.dataset.currency, c.dataset.currencyMissing, c.textContent.trim()]));
+      for (const [amount, currency, missing, display] of currencyDisplays) {
+        if (currency) assert.equal(display, amount + " " + currency, "visible amount/currency matches rendered metadata");
+        else {
+          assert.equal(missing, "true", "unknown currency has a visible warning");
+          assert.match(display, new RegExp("^" + amount.replace(".", "\\.") + " · .+"));
+        }
+      }
       assert.deepEqual(rendered.sort(), expected, `${file}: all room/period/combination/amount/source tuples match the actual preview`);
       console.log(`ok - S1-430 ${file}: ${expected.length} real table rows`);
     } catch (error) {
