@@ -99,6 +99,7 @@ export async function api(
     err.code = data.error || "HTTP_" + res.status;
     err.status = res.status;
     err.fields = data.fields;
+    if (typeof data.message === "string" && data.message.trim()) err.serverMessage = data.message;
     if (url === "/api/operator/suppliers/hotelbeds/smoke") err.supplierResult = data;
     for (const k of [
       "contracts",
