@@ -3780,7 +3780,7 @@ async function markets() {
       () => go("markets"), raw => ({countries: JSON.parse(raw.countries)})));
   }
   view().append(editor(t("l10n.newMarketGroup"), "/api/admin/market-groups", "POST",
-    [["Kod", "code"], ["Ad", "name"], [label, "countries", "countries", []]],
+    [[t("cd.code"), "code"], [t("cd.name"), "name"], [label, "countries", "countries", []]],
     () => go("markets"), raw => ({...raw, countries: JSON.parse(raw.countries)})));
 }
 // UI-COMPACT-1 widened (#1412, owner 29 Nov 01:46: "3 kelime için koca satırlar; hepsini minimize et"; S1.30 §4.3-4.4, S1-323): currencies are ONE compact
