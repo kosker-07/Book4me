@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
+import { contractToGrid, entries, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
 import { validAnswerValue } from "../../server/contract-import-routes";
 import { planHotel } from "../../server/contract-import/plan";
 import { priceForOccupancy } from "../../server/occupancy-pricing";
@@ -524,4 +524,32 @@ test("Serenity periodless stock follows the resolved dates and retains the workb
   const wrong = planHotel(grid, new Map(), [{ ...picks[0]!, from: "2026-02-30", to: "2026-03-17" }]);
   assert.ok(wrong.errors.some(e => e.code === "INVALID_ALLOTMENT_RANGE"));
   assert.ok(wrong.rooms[0]!.allotments.every(v => v === 0));
+});
+
+test("S1-376 each reference format reads a new hotel name without changing its room, price or period rows", () => {
+  const files = ["granada-okurcalar-s26-middle-east.xlsx", "rixos-premium-belek-s26.xlsx",
+    "rixos-sungate-s26.xlsx", "sejour-xanadu-w2122-sample.xlsx", "serenity-queen-2026.xlsx"];
+  for (const [index, file] of files.entries()) {
+    const bytes = readFileSync(join(DIR, file));
+    const before = contractToGrid(readContract(bytes)).hotels[0]!;
+    const old = before.name.replace(/&/g, "&amp;");
+    const desired = `Yeni Deneme Oteli ${index + 1}`;
+    let seen = false;
+    const members = [...entries(bytes)].map(([path, payload]) => {
+      const fileName = Buffer.from(path), raw = payload.toString();
+      const edited = raw.replaceAll(old, desired);
+      if (edited !== raw) seen = true;
+      const data = Buffer.from(edited), record = Buffer.alloc(30);
+      record.writeUInt32LE(0x04034b50, 0); record.writeUInt16LE(20, 4);
+      record.writeUInt32LE(data.length, 18); record.writeUInt32LE(data.length, 22);
+      record.writeUInt16LE(fileName.length, 26);
+      return Buffer.concat([record, fileName, data]);
+    });
+    assert.ok(seen, `${file}: replaced only workbook hotel-name text`);
+    const after = contractToGrid(readContract(Buffer.concat(members))).hotels[0]!;
+    assert.equal(after.name, desired, file);
+    assert.deepEqual(after.rooms, before.rooms, `${file}: rooms, capacity, prices and periods unchanged`);
+    assert.deepEqual(after.questions?.map(q => [q.sheet, q.cell, q.code, q.allotment]),
+      before.questions?.map(q => [q.sheet, q.cell, q.code, q.allotment]), `${file}: the same unresolved cells still need answers`);
+  }
 });
