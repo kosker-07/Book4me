@@ -1874,7 +1874,8 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   if (latest && reason === null) return { pdf: latest.pdf as Buffer, sha256: latest.sha256 as string, number: latest.number as string, created: false };
   const snap = (await pool.query(
     `SELECT contract_code, seller_legal_name, contract_currency, contract_minor_units, total::text AS total, eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at,
-            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit
+            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit,
+            event_supplement_total, event_supplements
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
   if (!snap) throw httpError(409, "PROFORMA_REQUIRES_PRICE_SNAPSHOT");
   const contractCurrency = String(snap.contract_currency).trim(), paymentCurrency = String(snap.payment_currency).trim();
