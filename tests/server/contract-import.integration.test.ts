@@ -20,11 +20,11 @@ const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotel
 function createPeninsulaMissingDbl(): Buffer {
   const zip = entries(PENINSULA);
   const sheet1Xml = zip.get("xl/worksheets/sheet1.xml")?.toString() ?? "";
-  // Blank cell I122 which contains a per-person price (formula F122/2)
+  // Blank cell I20 which contains the DOUBLE price (formula I19*2)
   // This will trigger MISSING_DOUBLE_PRICE question
   const modifiedXml = sheet1Xml.replace(
-    '<c r="I122" s="158"><f>F122/2</f><v>27.5</v></c>',
-    '<c r="I122" s="158"/>'
+    '<c r="I20" s="316"><f>I19*2</f><v>400</v></c>',
+    '<c r="I20" s="316"/>'
   );
   zip.set("xl/worksheets/sheet1.xml", Buffer.from(modifiedXml));
   
@@ -34,7 +34,8 @@ function createPeninsulaMissingDbl(): Buffer {
     entriesArray.push({ name, data });
   }
   
-  const locals: Buffer[] = [], centrals: Buffer[] = [];
+  const fileParts: Buffer[] = [];
+  const centrals: Buffer[] = [];
   let offset = 0;
   for (const e of entriesArray) {
     const name = Buffer.from(e.name, "utf8");
@@ -48,7 +49,11 @@ function createPeninsulaMissingDbl(): Buffer {
     local.writeUInt32LE(crc32(e.data) >>> 0, 14);
     local.writeUInt32LE(e.data.length, 18);
     local.writeUInt32LE(e.data.length, 22);
-    locals.push(local);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    name.copy(local, 30);
+    fileParts.push(local);
+    fileParts.push(e.data);
     centrals.push(Buffer.concat([Buffer.from([0x02, 0x00]), Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0x00, 0x00, 0x00])]));
     offset += 30 + name.length + e.data.length;
   }
@@ -59,11 +64,11 @@ function createPeninsulaMissingDbl(): Buffer {
   end.writeUInt16LE(0, 6);
   end.writeUInt16LE(entriesArray.length, 8);
   end.writeUInt16LE(entriesArray.length, 10);
-  end.writeUInt32LE(locals.reduce((a, b) => a + b.length, 0), 12);
+  end.writeUInt32LE(fileParts.filter((_, i) => i % 2 === 0).reduce((a, b) => a + b.length, 0), 12);
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(0, 20);
   
-  return Buffer.concat([...locals, ...centrals, ...entriesArray.map(e => e.data), end]);
+  return Buffer.concat([...fileParts, ...centrals, end]);
 }
 
 const PENINSULA_MISSING_DBL = createPeninsulaMissingDbl();
