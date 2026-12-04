@@ -10,8 +10,8 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel } from "./contract-import/grid-reader";
-import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
+import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel, type GridSource } from "./contract-import/grid-reader";
+import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -46,7 +46,8 @@ function summarize(plans: HotelPlan[]) {
 // S1.36: a question the reader had to ask is answered by the user at confirm. The answer names the
 // open cell and its value; the value is recorded, so the decision lives with the import.
 type ContractAnswer = { sheet: string; cell: string; value: string; id: string };
-type OpenQuestion = { sheet: string; cell: string; id: string; code?: string; answerType?: string; choices?: string[] };
+type OpenQuestion = { sheet: string; cell: string; id: string; code?: string; answerType?: string; choices?: string[];
+  allotment?: number; roomSource?: GridSource };
 /** An answer must arrive in the shape the question asked for (number / date range / ISO currency /
  *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. A number answers a
  *  price, an allotment, a capacity or a min stay, so its sign is never taken: 0 is a real value
@@ -56,11 +57,19 @@ export const validAnswerValue = (type: string | undefined, value: string, choice
   if (type === "currency") return /^[A-Z]{3}$/.test(value);
   if (type === "date_range") {
     const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);
-    return !!m && m[1]! <= m[2]!;
+    return !!m && nights(m[1]!, m[2]!) !== null;
   }
   if (type === "choice") return !choices?.length || choices.includes(value);
   return true;
 };
+function normalizeAnswer(raw: unknown, type: string): string {
+  if (typeof raw === "string") return raw.trim();
+  if (type === "date_range" && raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const { from, to } = raw as { from?: unknown; to?: unknown };
+    if (typeof from === "string" && typeof to === "string") return `${from.trim()}..${to.trim()}`;
+  }
+  return "";
+}
 function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): ContractAnswer[] {
   const raw = body.answers;
   if (raw === undefined) return [];
@@ -81,7 +90,6 @@ function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): C
     const id = typeof r.id === "string" ? r.id.trim() : "";
     const sheet = typeof r.sheet === "string" ? r.sheet.trim() : "";
     const cell = typeof r.cell === "string" ? r.cell.trim() : "";
-    const value = typeof r.value === "string" ? r.value.trim() : "";
     let question: OpenQuestion | undefined;
     if (id) {
       question = openById.get(id);
@@ -95,11 +103,12 @@ function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): C
       }
     }
     const matchedId = question?.id;
-    if (!question || (matchedId && seen.has(matchedId)) || !value || value.length > 500) {
+    if (!question || (matchedId && seen.has(matchedId))) {
       throw httpError(400, "INVALID_ANSWER");
     }
     const type = question.answerType ?? questionAnswerType(question.code ?? "");
-    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id: matchedId, answerType: type });
+    const value = normalizeAnswer(r.value, type);
+    if (!value || value.length > 500 || !validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id: matchedId, answerType: type });
     if (matchedId) seen.add(matchedId);
     return { sheet: question.sheet, cell: question.cell, value, id: question.id };
   });
@@ -163,7 +172,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
   const plans = grid.hotels.map(h => planHotel(h));
-  const sourceHotels = grid.hotels.some(h => h.rooms.some(r => r.pendingDoublePrices?.length)) ? grid.hotels : undefined;
+  const sourceHotels = grid.hotels.some(h => h.rooms.some(r => r.pendingDoublePrices?.length)
+    || h.questions?.some(q => q.code === "ALLOTMENT_WITHOUT_PERIOD" || q.code === "PERIODLESS_ALLOTMENT")) ? grid.hotels : undefined;
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
   for (const p of plans) {
     const market = resolveMarket(p.market, groups);
@@ -222,9 +232,9 @@ contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriter
       const r = (row ?? {}) as Record<string, unknown>;
       const target = questions.find((q) => (q.id !== undefined && q.id === r.id) || `${q.sheet}!${q.cell}` === r.id);
       if (!target) throw httpError(400, "INVALID_ANSWER", { id: r.id });
-      const answer = typeof r.answer === "string" ? r.answer.trim() : "";
-      if (!answer || answer.length > 500) throw httpError(400, "INVALID_ANSWER", { id: r.id });
       const type = target.answerType ?? questionAnswerType(target.code);
+      const answer = normalizeAnswer(r.answer, type);
+      if (!answer || answer.length > 500) throw httpError(400, "INVALID_ANSWER", { id: r.id });
       if (!validAnswerValue(type, answer, target.choices)) throw httpError(400, "INVALID_ANSWER", { id: r.id, answerType: type });
       target.answer = answer;
       target.answeredBy = req.auth!.sub;
@@ -272,20 +282,34 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const supplied = capacityFromBody(b);
   const byId = new Map(answers.map(a => [a.id, a.value]));
   const doubleAnswers = new Map<string, number>();
+  const stockAnswers: (AllotmentResolution & { questionId: string; source: GridSource })[] = [];
   for (const q of (imp.preview.questions ?? []) as (OpenQuestion & { answer?: string | null })[]) {
-    if (q.code !== "MISSING_DOUBLE_PRICE") continue;
     const raw = byId.get(q.id) ?? q.answer;
+    if (q.code === "ALLOTMENT_WITHOUT_PERIOD" || q.code === "PERIODLESS_ALLOTMENT") {
+      if (!q.roomSource || q.allotment === undefined) throw httpError(409, "CONTRACT_PREVIEW_REUPLOAD_REQUIRED", { id: q.id });
+      if (!raw || !validAnswerValue("date_range", raw)) throw httpError(400, "INVALID_ALLOTMENT_RANGE", { id: q.id });
+      const [from, to] = raw.split("..") as [string, string];
+      stockAnswers.push({ questionId: q.id, source: { sheet: q.sheet, cell: q.cell },
+        roomSource: q.roomSource, from, to, quantity: q.allotment });
+      continue;
+    }
+    if (q.code !== "MISSING_DOUBLE_PRICE") continue;
     const value = Number(raw?.replace(",", "."));
     if (!raw || !validAnswerValue("number", raw) || !Number.isFinite(value) || value <= 0)
       throw httpError(400, "INVALID_ANSWER", { id: q.id, answerType: "number" });
     doubleAnswers.set(q.id, value);
   }
-  if (doubleAnswers.size) {
+  if (doubleAnswers.size || stockAnswers.length) {
     const source = imp.preview.sourceHotels as GridHotel[] | undefined;
     const known = new Set(source?.flatMap(h => h.rooms.flatMap(r => (r.pendingDoublePrices ?? []).map(p => p.questionId))));
     if (!source || [...doubleAnswers.keys()].some(id => !known.has(id)))
       throw httpError(409, "CONTRACT_PREVIEW_REUPLOAD_REQUIRED");
-    plans = source.map(h => planHotel(h, doubleAnswers));
+    const roomExists = (a: AllotmentResolution) => source.some(h => h.rooms.some(room =>
+      room.header?.source?.sheet === a.roomSource.sheet && room.header?.source?.cell === a.roomSource.cell));
+    if (stockAnswers.some(a => !roomExists(a))) throw httpError(409, "CONTRACT_PREVIEW_REUPLOAD_REQUIRED");
+    plans = source.map(h => planHotel(h, doubleAnswers, stockAnswers));
+    const invalid = plans.flatMap(h => h.errors.filter(e => e.code === "INVALID_ALLOTMENT_RANGE"));
+    if (invalid.length) throw httpError(400, "INVALID_ALLOTMENT_RANGE", { issues: invalid.slice(0, 50) });
     if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   }
   let selected: number[] = plans.map((_, i) => i);
@@ -389,7 +413,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
         market: p.market, nationalityRule, capacityKept });
     }
-    const out = { hotels, skipped, answers };
+    const out = { hotels, skipped, answers, datedAllotments: stockAnswers };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;

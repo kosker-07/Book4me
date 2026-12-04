@@ -31,6 +31,10 @@ function doublePriceWorkbook(firstDay = "2027-01-01"): Buffer {
     ["4 PAX", "1220", "1250", ""], ["5 PAX", "1320", "1350", ""], ["6 PAX", "1420", "1450", ""], ["ALLOTMENT", "2", "2", ""],
     ["EB10"], [`HOTEL WILL BE CLOSED ${dot(4)} - ${dot(5)}`],
   ];
+  return workbookFromRows(rows);
+}
+
+function workbookFromRows(rows: string[][]): Buffer {
   const member = (path: string, value: string) => {
     const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
@@ -430,4 +434,49 @@ test("S1-378 Excel child and infant age bands return the exact family price thro
   assert.deepEqual([result.total, result.payment.currency], ["1161.50", "EUR"]);
   const night = (await pool.query("SELECT net_price::text, sell_price::text, currency FROM booking_nights WHERE booking_id=$1", [result.id])).rows[0];
   assert.deepEqual([night.net_price, night.sell_price, night.currency.trim()], ["1150.00", "1161.50", "EUR"]);
+});
+
+test("S1-375/377 Serenity-style stock answers bind the Excel number to the chosen room and period on repeat uploads", { skip }, async () => {
+  const date = (offset: number) => new Date(Date.now() + (40 + offset) * 86_400_000).toISOString().slice(0, 10);
+  const stockFile = (quantity: number) => workbookFromRows([
+    ["HOTEL NAME", "Repeated Stock Example"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", date(0), date(2)], ["", date(1), date(3)],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["STANDARD", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "100", "110"],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["GARDEN", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "120", "130"],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["SEA VIEW", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "140", "150"],
+    ["EB10"],
+  ]);
+  for (const quantity of [5, 7]) {
+    const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, stockFile(quantity));
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    const questions = pre.body.questions as { id: string; code: string; answerType: string; room: string; allotment: number }[];
+    assert.deepEqual(questions.map(q => [q.code, q.answerType, q.room, q.allotment]),
+      ["STANDARD", "GARDEN", "SEA VIEW"].map(room => ["ALLOTMENT_WITHOUT_PERIOD", "date_range", room, quantity]));
+    const uri = `/api/contracts/import/${pre.body.importId}`;
+    const blocked = await call("POST", uri + "/confirm", w.t.masterA, terms);
+    assert.equal(blocked.status, 400, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.error, "CONTRACT_UNRESOLVED");
+    const before = await count("SELECT count(*) AS n FROM inventory_daily");
+    const wrong = await call("POST", uri + "/confirm", w.t.masterA, {
+      ...terms, answers: questions.map(q => ({ id: q.id, value: date(4) + ".." + date(5) })),
+    });
+    assert.equal(wrong.status, 400, JSON.stringify(wrong.body));
+    assert.equal(wrong.body.error, "INVALID_ALLOTMENT_RANGE");
+    assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), before, "invalid date scope writes no inventory");
+    const edited = await call("PATCH", uri + "/resolve", w.t.masterA, {
+      questions: questions.map(q => ({ id: q.id, answer: { from: date(0), to: date(1) } })),
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    const ok = await call("POST", uri + "/confirm", w.t.masterA, terms);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const rows = (await pool.query(`SELECT r.name, d.stay_date::text AS day, d.allotment
+      FROM inventory_daily d JOIN rate_plans p ON p.id=d.rate_plan_id JOIN rooms r ON r.id=p.room_id
+      JOIN contract_rate_plans cp ON cp.rate_plan_id=p.id WHERE cp.contract_id=$1 ORDER BY r.name, d.stay_date`,
+      [ok.body.hotels[0].contractId])).rows;
+    assert.deepEqual(rows, ["GARDEN", "SEA VIEW", "STANDARD"].flatMap(name =>
+      [quantity, quantity, 0, 0].map((allotment, offset) => ({ name, day: date(offset), allotment }))));
+  }
 });

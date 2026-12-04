@@ -509,3 +509,19 @@ test("S1-378 Serenity Sea View reads the worksheet's literal 02-99 / 11-99 age n
   assert.equal(priceForOccupancy(prices, 1, [7, 11]), 166, "C35: both children in the 03–11.99 band");
   assert.equal(priceForOccupancy(prices, 1, [7, 12]), null, "12 is outside the 11.99 age band");
 });
+
+test("Serenity periodless stock follows the resolved dates and retains the workbook quantity for each room", () => {
+  const contract = read("serenity-queen-2026.xlsx");
+  const grid = contractToGrid(contract).hotels[0]!;
+  const picks = (grid.questions ?? []).filter(q => q.code === "ALLOTMENT_WITHOUT_PERIOD").map(q => ({
+    roomSource: q.roomSource!, quantity: q.allotment!, from: "2026-03-17", to: "2026-03-31",
+  }));
+  assert.deepEqual(picks.map(q => q.quantity), [20, 3, 15]);
+  const plan = planHotel(grid, new Map(), picks);
+  assert.ok(plan.errors.every(e => e.code !== "INVALID_ALLOTMENT_RANGE"));
+  assert.deepEqual(plan.rooms.map((r, i) => [r.allotments[r.dates.indexOf("2026-03-17")], r.allotments[r.dates.indexOf("2026-04-01")]]),
+    [[20, 0], [3, 0], [15, 0]]);
+  const wrong = planHotel(grid, new Map(), [{ ...picks[0]!, from: "2026-02-30", to: "2026-03-17" }]);
+  assert.ok(wrong.errors.some(e => e.code === "INVALID_ALLOTMENT_RANGE"));
+  assert.ok(wrong.rooms[0]!.allotments.every(v => v === 0));
+});

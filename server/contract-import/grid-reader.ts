@@ -13,6 +13,7 @@ export type GridPeriod = GridDateRange & {
   allotment: number;
   prices: Record<string, number>;
   exactOccupancyOnly?: boolean;
+  acceptsDatedAllotment?: boolean;
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
 export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource };
@@ -21,7 +22,7 @@ export type ContractRoomHeader = { roomCount: number | null; size: number | null
 export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null;
   pendingDoublePrices?: { questionId: string; period: GridPeriod }[];
   priceCells?: ContractPriceCell[]; header?: ContractRoomHeader };
-export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null; from?: string; to?: string };
+export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null; from?: string; to?: string; allotment?: number; roomSource?: GridSource };
 export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
@@ -288,7 +289,7 @@ export type ContractHotel = {
   not_in_contract: string[];
   listedCombinationsSetCapacity?: GridSource;
   unread: (GridSource & { id: string; value: string; text: string; resolution: null })[];
-  questions: (GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null })[];
+  questions: GridQuestion[];
 };
 export type QuestionAnswerType = "date_range" | "number" | "currency" | "choice";
 /** The confirm can only take an answer in the shape the question asks for. One shared list: the
@@ -297,7 +298,8 @@ export const questionAnswerType = (code: string): QuestionAnswerType => {
   switch (code) {
     case "MISSING_CURRENCY": return "currency";
     case "BROKEN_DATE": case "MISSING_EB": case "EARLY_BOOKING_MISSING": case "CLOSED_DAYS": return "date_range";
-    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE": case "PERIODLESS_ALLOTMENT": case "ALLOTMENT_WITHOUT_PERIOD":
+    case "PERIODLESS_ALLOTMENT": case "ALLOTMENT_WITHOUT_PERIOD": return "date_range";
+    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE":
     case "CAPACITY_UNREADABLE": case "MISSING_DOUBLE_PRICE": case "NO_ALLOTMENT": return "number";
     default: return "choice";
   }
@@ -619,12 +621,12 @@ function readSheet(s: Sheet): ContractHotel | null {
 
   const rooms: ContractRoom[] = [];
   const unread: (GridSource & { value: string })[] = [];
-  const questions: (GridSource & { code: string; message: string; room?: string })[] = [];
+  const questions: (GridSource & { code: string; message: string; room?: string; allotment?: number; roomSource?: GridSource })[] = [];
   const qSeen = new Set<string>();
-  const addQuestion = (cellRef: string, code: string, message: string, room?: string) => {
+  const addQuestion = (cellRef: string, code: string, message: string, room?: string, allotment?: number, roomSource?: GridSource) => {
     if (qSeen.has(cellRef + code)) return;
     qSeen.add(cellRef + code);
-    questions.push({ sheet: s.name, cell: cellRef, code, message, room });
+    questions.push({ sheet: s.name, cell: cellRef, code, message, room, allotment, roomSource });
   };
 
   headers.forEach((h, idx) => {
@@ -720,8 +722,9 @@ function readSheet(s: Sheet): ContractHotel | null {
         if (c2 === c) continue;
         const n = numberAt(s, r, c2);
         const nextHeader = headers.indexOf(r + 1);
-        const room = nextHeader < 0 ? undefined : rooms[nextHeader]?.name;
-        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`, room);
+        const room = nextHeader < 0 ? undefined : rooms[nextHeader];
+        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`, room?.name,
+          Number.isSafeInteger(n) && n >= 0 && n <= 2147483647 ? n : undefined, room?.source);
       }
     }
   }
@@ -867,6 +870,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
             from: p.from, to: p.to, extra_ranges: p.extra_ranges.map(x => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
+            acceptsDatedAllotment: (p.status === "open" || p.status === "ask_and_sale") && p.allotment === null,
             prices: words,
           };
           // An explicit two-adult row outranks a generic ROOM/base amount.
