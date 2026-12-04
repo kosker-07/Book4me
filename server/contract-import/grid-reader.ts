@@ -619,12 +619,12 @@ function readSheet(s: Sheet): ContractHotel | null {
 
   const rooms: ContractRoom[] = [];
   const unread: (GridSource & { value: string })[] = [];
-  const questions: (GridSource & { code: string; message: string })[] = [];
+  const questions: (GridSource & { code: string; message: string; room?: string })[] = [];
   const qSeen = new Set<string>();
-  const addQuestion = (cellRef: string, code: string, message: string) => {
+  const addQuestion = (cellRef: string, code: string, message: string, room?: string) => {
     if (qSeen.has(cellRef + code)) return;
     qSeen.add(cellRef + code);
-    questions.push({ sheet: s.name, cell: cellRef, code, message });
+    questions.push({ sheet: s.name, cell: cellRef, code, message, room });
   };
 
   headers.forEach((h, idx) => {
@@ -641,7 +641,7 @@ function readSheet(s: Sheet): ContractHotel | null {
     const room: ContractRoom = {
       name: cleanRoomName(rawName),
       raw_name: rawName,
-      source: { sheet: s.name, cell: a1(1, h) },
+      source: { sheet: s.name, cell: a1(cell(s, h, 1) ? 1 : 2, h) },
       count: countMatch ? Number(countMatch[1]) : null,
       area_m2: areaMatch ? Number(areaMatch[1]) : null,
       max_text: maxText,
@@ -719,7 +719,9 @@ function readSheet(s: Sheet): ContractHotel | null {
       for (const [c2, v2] of s.rows.get(r) ?? []) {
         if (c2 === c) continue;
         const n = numberAt(s, r, c2);
-        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`);
+        const nextHeader = headers.indexOf(r + 1);
+        const room = nextHeader < 0 ? undefined : rooms[nextHeader]?.name;
+        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`, room);
       }
     }
   }
@@ -772,7 +774,7 @@ function readSheet(s: Sheet): ContractHotel | null {
     unread: unread.map(u => ({ ...u, id: `${u.sheet}!${u.cell}`, text: u.value, resolution: null })),
     questions: questions.map(q => ({
       ...q, id: `${q.sheet}!${q.cell}!${q.code}`, answerType: questionAnswerType(q.code),
-      hotel: identity.name, room: null,
+      hotel: identity.name, room: q.room ?? null,
     })),
   };
 }

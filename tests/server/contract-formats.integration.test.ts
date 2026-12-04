@@ -487,3 +487,25 @@ test("S1-374 Rixos capacity comes from the workbook's explicit combination rule,
   const superior = contractToGrid(read("rixos-premium-belek-s26.xlsx")).hotels[0]!.rooms.find(r => r.name === "SUPERIOR SUITE");
   assert.equal(superior?.capacity, null, "the unclear up-to-pax + child unit remains unresolved");
 });
+
+test("S1-376 Serenity periodless stock questions retain their exact room and cells", () => {
+  const file = "serenity-queen-2026.xlsx";
+  const hotel = read(file).hotels[0]!;
+  const questions = hotel.questions.filter(q => q.code === "ALLOTMENT_WITHOUT_PERIOD");
+  assert.deepEqual(questions.map(q => [q.cell, q.room, sheetCell(file, hotel.sheet, q.cell)]), [
+    ["O6", "Deluxe Room (P.P)", "20"],
+    ["O15", "Deluxe Garden Room (Unit)", "3"],
+    ["O28", "Deluxe Sea View Room (P.P.)", "15"],
+  ]);
+  assert.deepEqual(hotel.rooms.map(r => r.source.cell), ["B7", "B16", "B29"], "room source names the occupied cell");
+  for (const room of hotel.rooms) assert.ok(room.periods.every(p => p.allotment === null), "unassigned stock has never been guessed");
+});
+
+test("S1-378 Serenity Sea View reads the worksheet's literal 02-99 / 11-99 age notation", () => {
+  const hotel = contractToGrid(read("serenity-queen-2026.xlsx")).hotels[0]!;
+  const room = planHotel(hotel).rooms.find(r => r.name === "Deluxe Sea View Room (P.P.)")!;
+  const prices = room.occupancy[0];
+  assert.equal(priceForOccupancy(prices, 1, [1, 7]), 124.5, "C34: one child in the 00–02.99 band");
+  assert.equal(priceForOccupancy(prices, 1, [7, 11]), 166, "C35: both children in the 03–11.99 band");
+  assert.equal(priceForOccupancy(prices, 1, [7, 12]), null, "12 is outside the 11.99 age band");
+});

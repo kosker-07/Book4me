@@ -8,7 +8,9 @@ export type OccupancyCapacity = { maxChildren: number; maxInfants?: number };
 
 /** Convert a literal Excel label only when every child/infant age band is explicit. */
 export function contractOccupancyKey(label: string): string | null {
-  const normalized = label.normalize("NFKC").toUpperCase().replace(/[–—−]/g, "-").trim();
+  const normalized = label.normalize("NFKC").toUpperCase().replace(/[–—−]/g, "-")
+    // The Serenity worksheet uses both 03-11,99 and 03-11-99 in parenthesized age bands.
+    .replace(/(\(\s*\d{1,2}\s*-\s*\d{1,2})-99(?=\s*\))/g, "$1,99").trim();
   // A numeric child count is interpreted only when the source supplies its age bands.
   const shorthand = /^(\d{1,2})\s*\+\s*(\d{1,2})(\s*\(.*)$/.exec(normalized);
   const expanded = shorthand ? `${shorthand[1]} ADL + ${shorthand[2]} CHD ${shorthand[3]}` : normalized;
