@@ -52,3 +52,15 @@ test("the nightly perf job and the concurrency block keep working", () => {
   const text = readFileSync(".github/workflows/bed4book-v1-server.yml", "utf8");
   assert.match(text, /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event_name \}\}/, "CI-16 concurrency group must stay intact");
 });
+
+test("nightly J6 shares the PR host lock and rejects busy hosts without measuring", () => {
+  const j6 = (workflow.jobs?.perf?.steps ?? []).find(step => /J6 100-concurrent/.test(step.name ?? ""))?.run ?? "";
+  const lock = /exec 9>\/tmp\/bed4book-perf\.lock[\s\S]*?flock -w 600 9/.exec(j6);
+  const load = j6.indexOf("/proc/loadavg");
+  const measure = j6.indexOf("npx tsx infra/scripts/perf-booking-p95.ts");
+  assert.ok(lock && lock.index < load && load < measure, "lock and idle check must precede J6");
+  assert.match(j6, /HOST BUSY[^\n]*J6 not measured[^\n]*\n\s*exit 1/g);
+  assert.equal((j6.match(/HOST BUSY[^\n]*\n\s*exit 1/g) ?? []).length, 2);
+  assert.match(j6, /sleep 15/);
+  assert.match(j6, /perf-booking-p95\.ts \|\| result=\$\?[\s\S]*exit "\$result"/);
+});
