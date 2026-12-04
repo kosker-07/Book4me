@@ -1229,3 +1229,6 @@ body.app-stage{--glass-blur:20px}
 .finance-filters .b4b-date-anchor input{width:100%;}
 .finance-filters>button{flex-shrink:0;}
 @media(max-width:600px){.finance-filters{flex-wrap:wrap;}.finance-filters .b4b-date-anchor{flex-basis:100%;}}
+
+/* Finance calendar must paint above sibling glass cards while open. */
+.finance-filters:has(.b4b-calendar:not([hidden])){position:relative;z-index:5;}
