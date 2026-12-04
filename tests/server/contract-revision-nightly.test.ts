@@ -117,3 +117,13 @@ test("S1.41 historical IN DBL PP keys update only the source value; an unrelated
     assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,other),night(next,other)]),
       {ok:false,error:"REVISION_UNSUPPORTED_RATE"});
 });
+
+test("S1.41 a separately priced Dbl+Ex.Bed remains unchanged when revising the whole two-person unit",()=>{
+  const unit={...row,combination:"Unit (2 pax)",amount:"1000.00"};
+  const extra={...row,combination:"Dbl+Ex.Bed",amount:"1330.00",source:{sheet:"Rates",cell:"B9"}};
+  const selected={rowId:"unit",before:unit,after:{...unit,amount:"1100.00"}};
+  const exact={occupancy:{unit2:1000,pax2:1000,dbl:1000,dbl_exb:1330},sourceRates:[unit,extra]};
+  const result=prepareRevisionNightlyPrices("contract",start,[selected],[night(start,exact),night(next,exact)]);
+  assert.equal(result.ok,true);
+  if(result.ok)for(const d of result.updates)assert.deepEqual(d.nextOccupancy,{unit2:1100,pax2:1100,dbl:1100,dbl_exb:1330});
+});

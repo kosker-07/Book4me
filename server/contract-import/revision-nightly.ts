@@ -33,7 +33,7 @@ export function revisionOccupancyKey(label: string): string | null {
   if (/^(?:double|dbl)(?: room)?$/i.test(text)) return "dbl";
   if (/^(?:single|sgl|sng)(?: room)?$/i.test(text)) return "sgl";
   if (/^triple(?: room)?$/i.test(text)) return "pax3";
-  if (/^(?:double\s*\+\s*extra bed|dbl\s*\+\s*exb)$/i.test(text)) return "dbl_exb";
+  if (/^(?:double|dbl)\s*\+\s*(?:extra\s+bed|exb|ex\.?\s*bed)$/i.test(text)) return "dbl_exb";
   const pax = /^([3-9]|1[0-4])\s*(?:pax|ad|adl|adults?)$/i.exec(text);
   return pax ? "pax" + pax[1] : null;
 }

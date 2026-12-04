@@ -240,6 +240,51 @@ const REVISION_TARGET_SQL = `SELECT c.hotel_id, h.owner_agency_id FROM hotel_con
   JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1`;
 
 // S1.41 §3: compare only. This is not the new-import endpoint and deliberately has no write path.
+function decodeRevisionWorkbook(file:Buffer) {
+  let grid, unread: unknown[] = [];
+  try {
+    grid = readGridPreview(file);
+    if (!grid.hotels.length || isSejourLayout(file)) {
+      const parsed = readContract(file);
+      if (parsed.hotels.length) { grid = contractToGrid(parsed); unread = parsed.hotels.flatMap(h => h.unread); }
+    }
+  } catch (e: any) {
+    if (e?.message === "FILE_TOO_LARGE") throw httpError(413, "FILE_TOO_LARGE");
+    if (e?.message === "NO_HOTELS_FOUND") throw httpError(400, "NO_HOTELS_FOUND");
+    throw httpError(400, "INVALID_XLSX");
+  }
+  return {grid,unread};
+}
+
+type ArchivedPlan = { plan:HotelPlan; id:string; workbook:Buffer|null; kind?:string|null; hotelIndex:number;
+  questions?:{id:string;answer?:string|null}[]; answers?:{id:string;value:string}[]; datedAllotments?:AllotmentResolution[] };
+function revalidateRevisionBaseline(cached:ArchivedPlan):HotelPlan {
+  // A previously finalized revision already stores a full verified projection with per-row lineage.
+  // An older ordinary import might have consumed shadow cells. Rebuild it from the original bytes.
+  if(cached.kind==="target-contract-revision")return cached.plan;
+  if(!Buffer.isBuffer(cached.workbook))throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  let grid: ReturnType<typeof decodeRevisionWorkbook>["grid"];
+  try { ({grid}=decodeRevisionWorkbook(cached.workbook)); }
+  catch { throw httpError(409,"REVISION_BASELINE_UNVERIFIED"); }
+  const hotel=grid.hotels[cached.hotelIndex];
+  if(!hotel || hotel.name.trim()!==cached.plan.name||hotel.concept.trim()!==cached.plan.concept ||
+      hotel.currency.trim().toUpperCase()!==cached.plan.currency)throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  const answers=new Map<string,string>();
+  for(const row of cached.questions??[])if(row.answer)answers.set(row.id,row.answer);
+  for(const row of cached.answers??[])answers.set(row.id,row.value);
+  const doubles=new Map<string,number>();
+  for(const q of hotel.questions??[]){
+    if(q.code!=="MISSING_DOUBLE_PRICE")continue;
+    const answer=answers.get(q.id), value=answer?Number(answer.replace(",",".")):NaN;
+    if(!answer||!validAnswerValue("number",answer)||!Number.isFinite(value)||value<=0)
+      throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+    doubles.set(q.id,value);
+  }
+  const plan=planHotel(hotel,doubles,cached.datedAllotments??[]);
+  if(rowCount([plan])>MAX_ROWS_PER_IMPORT)throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  return plan;
+}
+
 async function readRevisionComparison(db: { query: import("pg").PoolClient["query"] }, id: string, owner: string, file: Buffer) {
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -247,12 +292,15 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1 AND h.owner_agency_id = $2`, [id, owner])).rows[0];
   if (!target) throw httpError(404, "NOT_FOUND");
   const baseline = (await db.query(`SELECT
-      COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id
-    FROM contract_imports i CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
+      COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id, o.workbook,
+      i.preview->>'kind' AS kind, (j.hotel->>'index')::int AS "hotelIndex", i.preview->'questions' AS questions,
+      i.result->'answers' AS answers, i.result->'datedAllotments' AS "datedAllotments"
+    FROM contract_imports i LEFT JOIN contract_import_originals o ON o.import_id=i.id
+      CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
     WHERE i.owner_agency_id = $1 AND i.status = 'confirmed' AND j.hotel->>'contractId' = $2
-    ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as { plan?: HotelPlan; id: string } | undefined;
+    ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as ArchivedPlan | undefined;
   if (!baseline?.plan) throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
-  const previous = baseline.plan;
+  const previous = revalidateRevisionBaseline(baseline);
   const ratePlans = (await db.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
       r.name, r.max_adults AS adults, r.max_children AS children, r.max_infants AS infants
     FROM contract_rate_plans cp JOIN rate_plans p ON p.id = cp.rate_plan_id JOIN rooms r ON r.id = p.room_id
@@ -287,18 +335,7 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
     });
   })) throw httpError(409, "REVISION_LIVE_PRICE_DRIFT");
 
-  let grid, unread: unknown[] = [];
-  try {
-    grid = readGridPreview(file);
-    if (!grid.hotels.length || isSejourLayout(file)) {
-      const parsed = readContract(file);
-      if (parsed.hotels.length) { grid = contractToGrid(parsed); unread = parsed.hotels.flatMap(h => h.unread); }
-    }
-  } catch (e: any) {
-    if (e?.message === "FILE_TOO_LARGE") throw httpError(413, "FILE_TOO_LARGE");
-    if (e?.message === "NO_HOTELS_FOUND") throw httpError(400, "NO_HOTELS_FOUND");
-    throw httpError(400, "INVALID_XLSX");
-  }
+  const { grid, unread } = decodeRevisionWorkbook(file);
   if (grid.hotels.length !== 1 || key(grid.hotels[0]!.name) !== key(target.hotel))
     throw httpError(400, "REVISION_HOTEL_MISMATCH");
   const workbook = grid.hotels[0]!;

@@ -34,7 +34,7 @@ function doublePriceWorkbook(firstDay = "2027-01-01", firstDouble = ""): Buffer 
   return workbookFromRows(rows);
 }
 
-function workbookFromRows(rows: string[][]): Buffer {
+function workbookFromRows(rows: string[][], merges: string[] = []): Buffer {
   const member = (path: string, value: string) => {
     const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
@@ -42,7 +42,7 @@ function workbookFromRows(rows: string[][]): Buffer {
     return Buffer.concat([header, name, body]);
   };
   const sheet = `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => value
-    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData></worksheet>`;
+    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData>${merges.length ? `<mergeCells>${merges.map(range=>`<mergeCell ref="${range}"/>`).join("")}</mergeCells>` : ""}</worksheet>`;
   return Buffer.concat([
     member("xl/workbook.xml", '<workbook><sheets><sheet name="Rates" r:id="rId1"/></sheets></workbook>'),
     member("xl/worksheets/sheet1.xml", sheet),
@@ -745,4 +745,31 @@ test("S1-448 approved price revision changes new searches while existing booking
   assert.equal((await commitApprovedExcelPrices(deps(false),scope,approval)).updatedNights,2);
   assert.equal((await search()).total,"1212.00", "only new searches see the approved amount");
   assert.deepEqual(await readBooking(),frozen, "the existing booking retains its exact night and conditions snapshot");
+});
+
+test("S1-432 historical merged cache is revalidated from original Excel without silently changing inventory", { skip }, async () => {
+  const bytes=workbookFromRows([["HOTEL NAME","Historical Merge Test"],["CURRENCY","EUR"],["REGION","ANTALYA"],["CONCEPT","All Inclusive"],
+    ["","2027-04-01","2027-04-03"],["STANDARD ROOM","","","Max 2 Adults"],["ALLOTMENT","5"],["DOUBLE","1000","70"]],["B8:C8"]);
+  const pre=await call("POST","/api/contracts/import/preview",w.t.masterA,bytes);
+  assert.equal(pre.status,201,JSON.stringify(pre.body));
+  const saved=await call("POST",`/api/contracts/import/${pre.body.importId}/confirm`,w.t.masterA,terms);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const old=(await pool.query("SELECT preview FROM contract_imports WHERE id=$1",[pre.body.importId])).rows[0].preview;
+  const prices=old.plans[0].rooms[0].priceCells;
+  assert.equal(prices.length,1);
+  // Fixture: legacy readers kept the shadow cached value in an already-approved preview.
+  prices.push({...prices[0],amount:"70.00",source:{sheet:"Rates",cell:"C8"}});
+  await pool.query("UPDATE contract_imports SET preview=$2::jsonb WHERE id=$1",[pre.body.importId,JSON.stringify(old)]);
+  const path=`/api/admin/contracts/${saved.body.hotels[0].contractId}/excel-revision-preview`;
+  const same=await call("POST",path,w.t.masterA,bytes);
+  assert.equal(same.status,200,JSON.stringify(same.body));
+  assert.deepEqual(same.body.differences,[]);
+  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1000.00"}]);
+  const archive=(await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[pre.body.importId])).rows[0].workbook;
+  assert.deepEqual(archive,bytes,"revalidation does not change the archived workbook");
+  await pool.query("UPDATE inventory_daily SET price=70, occupancy_prices=jsonb_set(occupancy_prices,'{dbl}','70') WHERE stay_date='2027-04-01'");
+  const unsafe=await call("POST",path,w.t.masterA,bytes);
+  assert.equal(unsafe.status,409);
+  assert.equal(unsafe.body.error,"REVISION_LIVE_PRICE_DRIFT");
+  assert.equal((await pool.query("SELECT price::text FROM inventory_daily WHERE stay_date='2027-04-01'")).rows[0].price,"70.00");
 });
