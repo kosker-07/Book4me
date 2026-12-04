@@ -15,11 +15,10 @@ export async function finance({view,api,session,message,errText,bed4bookDateRang
       for(const a of items)if(a.type==='master')option(a.id,a.name);
     }catch(e){message(errText(e))}
   }
-  const dateLabel=make('label',undefined,filters);
-  const rangeInput=make('input',undefined,dateLabel);rangeInput.type='text';rangeInput.setAttribute('aria-label',tt('fin.dateRange'));
-  bed4bookDateRange(rangeInput,{historical:true});
+  const dateField=key=>{const label=make('label',undefined,filters);const input=make('input',undefined,label);input.type='text';input.setAttribute('aria-label',tt(key));bed4bookDateRange(input,{historical:true,singleDate:key});return input;};
+  const from=dateField('fin.startDate'),to=dateField('fin.endDate');
   const clear=make('button',tt('fin.clearDates'),filters);clear.type='button';clear.className='ghost';
-  clear.onclick=()=>{rangeInput.value='';delete rangeInput.dataset.checkin;delete rangeInput.dataset.checkout;};
+  clear.onclick=()=>{from.value='';to.value='';};
   const submit=make('button',tt('fin.filter'),filters);submit.type='submit';submit.className='primary';
   const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense','expense'].includes(value)?tt('fin.code.'+value):value;
   const balanceSection=make('section');balanceSection.className='card';
@@ -44,7 +43,7 @@ export async function finance({view,api,session,message,errText,bed4bookDateRang
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
     make('h2',tt('fin.balances'),balanceSection);make('h2',tt('fin.ledgerEntries'),ledgerSection);
     const q='book='+encodeURIComponent(book.value);
-    const range=(rangeInput.dataset.checkin?'&from='+encodeURIComponent(rangeInput.dataset.checkin):'')+(rangeInput.dataset.checkout?'&to='+encodeURIComponent(rangeInput.dataset.checkout):'');
+    const range=(from.value?'&from='+encodeURIComponent(from.value):'')+(to.value?'&to='+encodeURIComponent(to.value):'');
     try {
       const [balances,ledger]=await Promise.all([
         api('/api/finance/balances?'+q),api('/api/finance/ledger?'+q+range)
