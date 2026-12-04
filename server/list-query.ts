@@ -122,5 +122,7 @@ export function parseListQuery(query: Record<string, unknown>, spec: ListSpec = 
 /** Keeps `items` for current clients and adds the page envelope. */
 export function listPage<T>(items: T[], total: number, q: ListQuery) {
   const next = q.offset + items.length;
-  return { items, total, limit: q.limit, offset: q.offset, nextCursor: next < total ? String(next) : null };
+  // A cursor must advance and round-trip through the same request limit as an explicit offset.
+  const nextCursor = items.length > 0 && next < total && next <= MAX_OFFSET ? String(next) : null;
+  return { items, total, limit: q.limit, offset: q.offset, nextCursor };
 }

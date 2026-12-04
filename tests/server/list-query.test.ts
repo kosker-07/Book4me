@@ -91,3 +91,24 @@ test("LQ-10 listPage keeps items and adds total, limit, offset and nextCursor", 
   assert.equal(page.nextCursor, "6");
   assert.equal(listPage([{ id: "a" }], 5, q).nextCursor, null);
 });
+
+test("LQ-11 listPage never returns a cursor the parser would reject", () => {
+  const beforeCap = parseListQuery({ offset:"999999", limit:"1" });
+  const lastPermitted = listPage([{ id:"a" }], 1_000_003, beforeCap);
+  assert.equal(lastPermitted.nextCursor, "1000000");
+  const parsedLast = parseListQuery({ cursor:lastPermitted.nextCursor, limit:"1" });
+  assert.equal(parsedLast.offset, 1_000_000);
+  const lastPage = listPage([{ id:"b" }], 1_000_003, parsedLast);
+  assert.equal(lastPage.nextCursor, null);
+  assert.equal(lastPage.total, 1_000_003, "the offset cap must not falsify the total");
+  const crossing = parseListQuery({ offset:"999999", limit:"2" });
+  assert.equal(listPage([{ id:"a" }, { id:"b" }], 1_000_003, crossing).nextCursor, null);
+  badRequest(() => parseListQuery({ cursor:"1000001" }));
+});
+
+test("LQ-12 an empty page cannot loop by reissuing the current cursor", () => {
+  const page = listPage([], 10, parseListQuery({ cursor:"4", limit:"2" }));
+  assert.equal(page.nextCursor, null);
+  assert.equal(page.total, 10);
+  assert.equal(page.offset, 4);
+});
