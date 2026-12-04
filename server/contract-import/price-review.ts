@@ -7,6 +7,15 @@ export type PriceAnomaly = { hotelIndex: number; hotel: string; room: string; pr
 
 const norm = (s: string) => s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 const key = (c: ContractPriceCell) => JSON.stringify([c.from, c.to, c.currency, norm(c.combination.label)]);
+// Compare peer rooms only when the workbook explicitly names the same category.
+// Keep every qualifier except recognized view suffixes: Junior Suite, Family Suite,
+// Deluxe, swim-up, private pool, etc. are not interchangeable.
+const roomPeerKey = (room: string): string | null => {
+  const name = norm(room);
+  const category = name.replace(/(?:\s*[-–—,]\s*|\s+)\(?(?:garden|sea|pool|land|mountain|city|courtyard) view\)?$/, "");
+  return /^(?:standard|superior|deluxe|economy|family|suite|junior suite|executive|villa|bungalow)(?:\s|$)/.test(category)
+    ? category : null;
+};
 const valid = (c: ContractPriceCell) => Boolean(c?.source?.sheet && c?.source?.cell && c?.combination?.label &&
   c.from && c.to && /^[A-Z]{3}$/.test(c.currency) && Number.isFinite(Number(c.amount)) && Number(c.amount) > 0);
 const median = (values: number[]) => {
@@ -51,7 +60,9 @@ export function detectPriceAnomalies(plans: HotelPlan[], previous: ReadonlyMap<n
         let method: PriceAnomaly["method"] = "approved";
         if (examples.length === 0 || new Set(examples.map(r => Number(r.cell.amount))).size !== 1) {
           method = "peers";
-          examples = stablePeers.filter(([id]) => id !== room).map(([,r]) => r);
+          const peerKey = roomPeerKey(item.room);
+          if (peerKey === null) continue;
+          examples = stablePeers.filter(([id, r]) => id !== room && roomPeerKey(r.room) === peerKey).map(([,r]) => r);
           if (examples.length < 3) continue;
           const values = examples.map(r => Number(r.cell.amount));
           if (Math.max(...values) > Math.min(...values) * 1.5) continue;

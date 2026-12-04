@@ -520,7 +520,7 @@ test("S1.41 an 80% below-peer Excel price requires a separate review before any 
   const rows = [
     ["HOTEL NAME", "Price Review Test Hotel"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
     ["", "2027-04-01", "2027-04-03"],
-    ...[["STANDARD ROOM", "200"], ["GARDEN ROOM", "990"], ["POOL ROOM", "1000"], ["SEA VIEW ROOM", "1010"]]
+    ...[["STANDARD ROOM", "200"], ["STANDARD ROOM GARDEN VIEW", "990"], ["STANDARD ROOM POOL VIEW", "1000"], ["STANDARD ROOM SEA VIEW", "1010"]]
       .flatMap(([name, amount]) => [[name, "", "", "Max 2 Adults"], ["ALLOTMENT", "5"], ["DOUBLE", amount]]),
   ];
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, workbookFromRows(rows));
@@ -544,4 +544,24 @@ test("S1.41 an 80% below-peer Excel price requires a separate review before any 
   const row = (await pool.query(`SELECT d.price::text FROM inventory_daily d JOIN rate_plans p ON p.id=d.rate_plan_id
     JOIN rooms r ON r.id=p.room_id WHERE r.name='STANDARD ROOM' AND d.stay_date='2027-04-01'`)).rows[0];
   assert.equal(row?.price, "200.00", "after two explicit decisions, retain the original amount rather than auto-correcting");
+});
+
+test("S1.41 Standard and Junior Suite do not block confirmation merely because their prices differ", { skip }, async () => {
+  const rows = [
+    ["HOTEL NAME", "Room Category Price Test"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", "2027-04-01", "2027-04-03"],
+    ...[["STANDARD ROOM GARDEN VIEW", "990"], ["STANDARD ROOM POOL VIEW", "1000"], ["STANDARD ROOM SEA VIEW", "1010"],
+      ["JUNIOR SUITE GARDEN VIEW", "1250"], ["JUNIOR SUITE SEA VIEW", "1280"]]
+      .flatMap(([name, amount]) => [[name, "", "", "Max 2 Adults"], ["ALLOTMENT", "5"], ["DOUBLE", amount]]),
+  ];
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, workbookFromRows(rows));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal(pre.body.hotels[0]?.rooms.length, 5);
+  assert.deepEqual(pre.body.priceAnomalies, []);
+  const confirmed = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const { rows: prices } = await pool.query(`SELECT r.name, d.price::text AS price FROM inventory_daily d
+    JOIN rate_plans p ON p.id=d.rate_plan_id JOIN rooms r ON r.id=p.room_id
+    WHERE d.stay_date='2027-04-01' AND r.name IN ('STANDARD ROOM SEA VIEW', 'JUNIOR SUITE SEA VIEW') ORDER BY r.name`);
+  assert.deepEqual(prices, [{ name: "JUNIOR SUITE SEA VIEW", price: "1280.00" }, { name: "STANDARD ROOM SEA VIEW", price: "1010.00" }]);
 });
