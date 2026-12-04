@@ -224,22 +224,19 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   assert.equal(await toastText(page), "");
   const expectedHref = "/api/contracts/import/" + importId + "/original";
   assert.equal(await page.getByTestId("import-result").locator("a[download]").getAttribute("href"), expectedHref);
-  // Finish legitimate requests before navigating away; the browser guard still rejects every failed request.
-  await page.waitForLoadState("networkidle");
-  await page.reload({ waitUntil: "networkidle" });
-  await page.getByTestId("nav-department-product-contracts").waitFor();
-  const link = page.getByTestId("nav-contract-import");
-  if (!(await page.getByTestId("import-form").isVisible())) {
-    if (!(await link.isVisible())) await page.getByTestId("nav-department-product-contracts").locator("summary").click();
-    await link.click();
-  }
-  const historyDownload = page.getByTestId("import-history").locator('a[download][href="' + expectedHref + '"]');
+  // Open persisted history in a fresh tab, without aborting traffic on the source tab.
+  // Do not wait for global network idle: the application may keep background requests open.
+  const reopened = await page.context().newPage();
+  const freshErrors = watchErrors(reopened);
+  await reopened.goto(BASE + "/app/?page=contract-import", { waitUntil: "domcontentloaded" });
+  const historyDownload = reopened.getByTestId("import-history").locator('a[download][href="' + expectedHref + '"]');
   await historyDownload.waitFor({ state: "visible" });
-  const downloaded = page.waitForEvent("download");
+  const downloaded = reopened.waitForEvent("download");
   await historyDownload.click();
   const download = await downloaded;
   assert.equal(await download.failure(), null);
-  assert.deepEqual(await readFile(await download.path()), await readFile(sourceFile), "download after reload matches the original workbook");
+  assert.deepEqual(await readFile(await download.path()), await readFile(sourceFile), "fresh history tab downloads the original workbook");
+  assert.deepEqual(freshErrors, [], "the fresh history tab must have no browser errors");
   console.log("ok - source cells match displayed prices; archived Excel matches original bytes");
 
 });
