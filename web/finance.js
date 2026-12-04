@@ -20,6 +20,7 @@ export async function finance({view,api,session,message,errText,bed4bookDateRang
   const clear=make('button',tt('fin.clearDates'),filters);clear.type='button';clear.className='ghost';
   clear.onclick=()=>{from.value='';to.value='';};
   const submit=make('button',tt('fin.filter'),filters);submit.type='submit';submit.className='primary';
+  filters.insertBefore(submit,clear);
   const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense','expense'].includes(value)?tt('fin.code.'+value):value;
   const balanceSection=make('section');balanceSection.className='card';
   const ledgerSection=make('section');ledgerSection.className='card';
