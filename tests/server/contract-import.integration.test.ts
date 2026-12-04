@@ -15,7 +15,7 @@ const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
 
 // A deterministic worksheet with three periods on the same room: unanswered, priced, and closed.
-function doublePriceWorkbook(firstDay = "2027-01-01"): Buffer {
+function doublePriceWorkbook(firstDay = "2027-01-01", firstDouble = ""): Buffer {
   const date = (offset: number) => new Date(Date.parse(firstDay + "T00:00:00Z") + offset * 86_400_000).toISOString().slice(0, 10);
   const dot = (offset: number) => date(offset).split("-").reverse().join(".");
   const rows = [
@@ -23,7 +23,7 @@ function doublePriceWorkbook(firstDay = "2027-01-01"): Buffer {
     ["", date(0), date(2), date(4)],
     ["", date(1), date(3), date(5)],
     ["STANDARD DOUBLE", "", "", "", "Maximum accommodation in room: 2 Adults + 1 CHD + 1 infant"],
-    ["SINGLE", "75", "90", "1000"], ["DOUBLE", "", "1000", "2000"], ["ALLOTMENT", "3", "3", "3"],
+    ["SINGLE", "75", "90", "1000"], ["DOUBLE", firstDouble, "1000", "2000"], ["ALLOTMENT", "3", "3", "3"],
     ["2 Adults + 1 Child (3-11) + 1 Infant (0-2)", "650", "1150", ""],
     ["FAMILY SUITE", "", "", "", "Maximum accommodation in room: 4 Adults + 2 CHD"],
     ["SINGLE", "170", "180", ""], ["DOUBLE", "850", "950", ""], ["ALLOTMENT", "2", "2", ""],
@@ -564,4 +564,37 @@ test("S1.41 Standard and Junior Suite do not block confirmation merely because t
     JOIN rate_plans p ON p.id=d.rate_plan_id JOIN rooms r ON r.id=p.room_id
     WHERE d.stay_date='2027-04-01' AND r.name IN ('STANDARD ROOM SEA VIEW', 'JUNIOR SUITE SEA VIEW') ORDER BY r.name`);
   assert.deepEqual(prices, [{ name: "JUNIOR SUITE SEA VIEW", price: "1280.00" }, { name: "STANDARD ROOM SEA VIEW", price: "1010.00" }]);
+});
+
+test("S1.41 a reviewed workbook answer needs its own price approval and edited answers invalidate it", { skip }, async () => {
+  const preview = (amount = "") => call("POST", "/api/contracts/import/preview", w.t.masterA, doublePriceWorkbook("2027-01-01", amount));
+  const answer = (value: string, questions: { id: string; code: string }[]) =>
+    questions.map(q => ({ id: q.id, value: q.code === "MISSING_DOUBLE_PRICE" ? value : "0" }));
+  const prior = await preview("1000");
+  assert.equal(prior.status, 201, JSON.stringify(prior.body));
+  assert.equal((await call("POST", `/api/contracts/import/${prior.body.importId}/confirm`, w.t.masterA, {
+    ...terms, answers: answer("1000", prior.body.questions),
+  })).status, 200);
+  const pre = await preview();
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal(pre.body.priceAnomalies.length, 0, "the workbook left the source amount blank");
+  const oldCount = await count("SELECT count(*) AS n FROM inventory_daily");
+  const path = `/api/contracts/import/${pre.body.importId}`;
+  const confirm = (value: string) => call("POST", path + "/confirm", w.t.masterA, { ...terms, answers: answer(value, pre.body.questions) });
+  const approve = () => call("POST", path + "/price-review", w.t.masterA, { approve: true });
+  const first = await confirm("200");
+  assert.equal(first.status, 409, JSON.stringify(first.body));
+  assert.equal(first.body.error, "CONTRACT_PRICE_REVIEW_REQUIRED");
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), oldCount);
+  const review = await call("GET", path, w.t.masterA);
+  const matched = review.body.priceAnomalies.find((a: { price: { reviewAnswerId?: string } }) => a.price.reviewAnswerId);
+  assert.equal(matched.reference, 1000);
+  assert.equal(matched.price.amount, "200.00");
+  assert.equal((await approve()).status, 200);
+  assert.equal((await confirm("250")).status, 409, "the approval for 200 cannot be reused for 250");
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), oldCount);
+  assert.equal((await approve()).status, 200);
+  const saved = await confirm("250");
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.ok(await count("SELECT count(*) AS n FROM inventory_daily") > oldCount);
 });

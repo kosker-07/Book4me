@@ -142,7 +142,7 @@ const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: {
 });
 const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
   importId: imp.id, sha256: imp.file_sha256, status: imp.status,
-  ...Object.fromEntries(Object.entries(imp.preview).filter(([key]) => key !== "sourceHotels")),
+  ...Object.fromEntries(Object.entries(imp.preview).filter(([key]) => !["sourceHotels", "approvedPlans", "manualPriceFingerprint"].includes(key))),
   hotels: summarize(imp.preview.plans ?? []), open: countOpen(imp.preview),
 });
 const RESOLUTIONS = new Set(["info", "not_loaded"]);
@@ -157,7 +157,7 @@ async function previousApprovedPrices(owner: string, plans: HotelPlan[]) {
     FROM jsonb_to_recordset($2::jsonb) k(hotel_index int, name text, concept text, currency text)
     CROSS JOIN LATERAL (
       SELECT p.plan FROM contract_imports i
-      CROSS JOIN LATERAL jsonb_array_elements(i.preview->'plans') WITH ORDINALITY p(plan, ordinal)
+      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.preview->'approvedPlans', i.preview->'plans')) WITH ORDINALITY p(plan, ordinal)
       WHERE i.owner_agency_id = $1 AND i.status = 'confirmed' AND i.result IS NOT NULL
         AND lower(btrim(p.plan->>'name')) = lower(btrim(k.name))
         AND lower(btrim(COALESCE(p.plan->>'concept', ''))) = lower(btrim(COALESCE(k.concept, '')))
@@ -334,7 +334,8 @@ contractImportRouter.post("/api/contracts/import/:id/price-review", ...productWr
   const review = await withTransaction(async client => {
     const decision = { state: "approved", approvedBy: req.auth!.sub, approvedAt: new Date().toISOString() };
     const changed = (await client.query(
-      `UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}', $3::jsonb)
+      `UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}', $3::jsonb ||
+          CASE WHEN preview ? 'manualPriceFingerprint' THEN jsonb_build_object('fingerprint', preview->>'manualPriceFingerprint') ELSE '{}'::jsonb END)
         WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
           AND preview->'priceReview'->>'state' = 'required'
           AND jsonb_array_length(COALESCE(preview->'priceAnomalies', '[]'::jsonb)) > 0
@@ -423,17 +424,40 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     .filter(r => r.dates.length && !r.capacity && !capacityFor(plans[index]!.name, r.name))
     .map(r => ({ hotel: plans[index]!.name, room: r.name })));
   if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
-  const priceAnomalies: PriceAnomaly[] = (imp.preview.priceAnomalies ?? []).filter((a: PriceAnomaly) => selected.includes(a.hotelIndex));
-  if (priceAnomalies.length && imp.preview.priceReview?.state !== "approved") {
-    await pool.query(`UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}', '{"state":"required"}'::jsonb)
-      WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview' AND NOT (preview ? 'priceReview')`, [id, owner]);
+  const allPriceAnomalies: PriceAnomaly[] = doubleAnswers.size
+    ? detectPriceAnomalies(plans, await previousApprovedPrices(owner, plans))
+    : (imp.preview.manualPriceFingerprint ? [] : imp.preview.priceAnomalies ?? []);
+  const priceAnomalies = allPriceAnomalies.filter(a => selected.includes(a.hotelIndex));
+  // A separate approval is bound to the exact manually supplied prices, selected hotels and comparison evidence.
+  const manualFingerprint = doubleAnswers.size && priceAnomalies.length ? createHash("sha256").update(JSON.stringify([
+    [...selected].sort((a, b) => a - b), [...doubleAnswers].sort(([a], [b]) => a.localeCompare(b)),
+    priceAnomalies.map(a => [a.hotelIndex, a.room, a.price.source.sheet, a.price.source.cell, a.price.from, a.price.to,
+      a.price.combination.label, a.price.currency, a.price.amount, a.reference, a.method]),
+  ])).digest("hex") : null;
+  const review = imp.preview.priceReview;
+  if (priceAnomalies.length && (review?.state !== "approved" || (review.fingerprint ?? null) !== manualFingerprint)) {
+    if (manualFingerprint) {
+      await pool.query(`UPDATE contract_imports
+        SET preview = preview || jsonb_build_object('priceAnomalies', $3::jsonb, 'manualPriceFingerprint', $4::text,
+            'priceReview', '{"state":"required"}'::jsonb)
+        WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
+          AND ((preview->>'manualPriceFingerprint') IS DISTINCT FROM $4::text OR NOT (preview ? 'priceReview'))`,
+        [id, owner, JSON.stringify(allPriceAnomalies), manualFingerprint]);
+    } else {
+      await pool.query(`UPDATE contract_imports
+        SET preview = jsonb_set(preview, '{priceReview}', '{"state":"required"}'::jsonb)
+        WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview' AND NOT (preview ? 'priceReview')`, [id, owner]);
+    }
     throw httpError(409, "CONTRACT_PRICE_REVIEW_REQUIRED", { priceAnomalies });
   }
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
-    const lock = await client.query("UPDATE contract_imports SET status = 'confirmed', confirmed_at = now() WHERE id = $1 AND status = 'preview' RETURNING id", [id]);
-    if (!lock.rowCount) throw httpError(409, "ALREADY_CONFIRMED");
+    const lock = await client.query(`UPDATE contract_imports SET status = 'confirmed', confirmed_at = now()
+      WHERE id = $1 AND status = 'preview'
+        AND ($2::text IS NULL OR (preview->'priceReview'->>'state' = 'approved' AND preview->'priceReview'->>'fingerprint' = $2::text))
+      RETURNING id`, [id, manualFingerprint]);
+    if (!lock.rowCount) throw httpError(409, manualFingerprint ? "CONTRACT_PRICE_REVIEW_REQUIRED" : "ALREADY_CONFIRMED");
     const groups = (await client.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
     const hotels: unknown[] = [], skipped: unknown[] = [];
     for (const index of selected) {
@@ -519,7 +543,11 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         market: p.market, nationalityRule, capacityKept });
     }
     const out = { hotels, skipped, answers, datedAllotments: stockAnswers };
-    await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
+    if (doubleAnswers.size) {
+      await client.query("UPDATE contract_imports SET result = $2, preview = preview || jsonb_build_object('approvedPlans', $3::jsonb) WHERE id = $1", [id, JSON.stringify(out), JSON.stringify(plans)]);
+    } else {
+      await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
+    }
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;
   }).catch((e: any) => { if (e?.code === "23505") throw httpError(409, "DUPLICATE_IMPORT"); throw e; });

@@ -109,10 +109,21 @@ export function planHotel(h: GridHotel, doubleAnswers: ReadonlyMap<string, numbe
     if (!byDate.size && !hasMissingDouble) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
+    const reviewedPrices = (room.pendingDoublePrices ?? []).flatMap(({ questionId, period }) => {
+      const value = doubleAnswers.get(questionId);
+      const question = (h.questions ?? []).find(q => q.id === questionId);
+      if (value === undefined || !question) return [];
+      return [{ from: period.from, to: period.to }, ...period.extra_ranges].flatMap(range => {
+        const days = nights(range.from, range.to);
+        if (!days?.some(d => at(d)?.occupancy.dbl === value)) return [];
+        return [{ ...range, amount: value.toFixed(2), currency: plan.currency, combination: { label: "DOUBLE" },
+          source: { sheet: question.sheet, cell: question.cell }, reviewAnswerId: questionId }];
+      });
+    });
     plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
       releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null, max_text: room.max_text,
-      priceCells: room.priceCells, header: room.header });
+      priceCells: reviewedPrices.length ? [...(room.priceCells ?? []), ...reviewedPrices] : room.priceCells, header: room.header });
     const first = dates[0], last = dates[dates.length - 1];
     if (first && (!plan.validFrom || first < plan.validFrom)) plan.validFrom = first;
     if (last && (!plan.validTo || last > plan.validTo)) plan.validTo = last;

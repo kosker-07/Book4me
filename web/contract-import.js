@@ -179,7 +179,7 @@ function showPreview(ctx,root,data){
   };
   const resolutions=importResolutions(ctx,data,sync);
   capacities.oninput=sync;
-  const anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
+  let anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
   let reviewRequired=data.priceReview?.state==='required';
   let reviewed=data.priceReview?.state==='approved';
   const review=node('div');
@@ -196,7 +196,9 @@ function showPreview(ctx,root,data){
     if(reviewed)save.click();
   },false,'import-price-review-approve');
   approve.hidden=!reviewRequired;
-  if(anomalies.length){
+  const renderReview=()=>{
+    review.replaceChildren();
+    if(!anomalies.length)return;
     review.dataset.testid='import-price-review';
     review.append(node('p',t('ci.priceReviewWarning'),'danger'));
     const list=node('ul');
@@ -204,11 +206,12 @@ function showPreview(ctx,root,data){
       const p=a.price;
       const reference=t(a.method==='approved'?'ci.priceReviewPrior':'ci.priceReviewPeers');
       const examples=a.examples.map(x=>x.room+' '+x.cell.amount+' '+x.cell.currency+' ('+x.cell.source.sheet+'!'+x.cell.source.cell+')').join(', ');
-      list.append(node('li',a.hotel+' / '+a.room+' · '+p.from+' → '+p.to+' · '+p.combination.label+' · '+p.source.sheet+'!'+p.source.cell+
+      list.append(node('li',a.hotel+' / '+a.room+' · '+p.from+' → '+p.to+' · '+p.combination.label+' · '+p.source.sheet+'!'+p.source.cell+(p.reviewAnswerId?' · '+t('ci.enteredAmount'):'')+
         ' · '+p.amount+' '+p.currency+' / '+reference+' '+a.reference+' '+p.currency+' ('+a.deviationPercent+'%) · '+examples));
     }
     review.append(list,approve);
-  }
+  };
+  renderReview();
   const save=btn('Onayla ve kaydet',async()=>{const hotels=selected();if(blocked())return;
     const capacities=selectedCaps().map(c=>({hotel:c.hotelName,name:c.name,...Object.fromEntries(c.fields.map(f=>[f.i.name,Number(f.i.value)]))}));
     saving=true;sync();try{
@@ -220,7 +223,13 @@ function showPreview(ctx,root,data){
       const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels,capacities}});
       const result=done(r);result.append(originalLink(data.importId));root.replaceChildren(card(t('ci.saved'),result));message('')}catch(e){
       if(e.code==='CONTRACT_PRICE_REVIEW_REQUIRED'||e.message==='CONTRACT_PRICE_REVIEW_REQUIRED'){
-        reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));
+        reviewRequired=true;reviewed=false;
+        try{
+          const refreshed=await api('/api/contracts/import/'+encodeURIComponent(data.importId));
+          anomalies=Array.isArray(refreshed.priceAnomalies)?refreshed.priceAnomalies:[];
+          renderReview();approve.hidden=anomalies.length===0;
+          message(t('ci.priceReviewWarning'));
+        }catch(readError){say(ctx,readError)}
       }else say(ctx,e);
     }finally{saving=false;sync()}},true,'import-confirm');
   root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped,originalLink(data.importId),resolutions.panel,review);return d})()),
