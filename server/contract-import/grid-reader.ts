@@ -1,4 +1,5 @@
 import { inflateRawSync } from "node:zlib";
+import { contractOccupancyKey } from "../occupancy-pricing";
 
 // Decompression caps: a small workbook must not expand into gigabytes (zip bomb).
 const MAX_ENTRY_BYTES=50*1024*1024, MAX_TOTAL_BYTES=120*1024*1024;
@@ -821,8 +822,16 @@ export function contractToGrid(file: ContractFile): GridPreview {
         const pendingDoublePrices: NonNullable<GridRoom["pendingDoublePrices"]> = [];
         const periods = priced.flatMap((p) => {
           const words: Record<string, number> = {};
+          const conflicting = new Set<string>();
           for (const [cellKey, price] of Object.entries(p.prices)) {
-            const k = occupantKey(cellKey.split(":")[0] ?? "");
+            const explicit = price.label && contractOccupancyKey(price.label);
+            const k = explicit || occupantKey(cellKey.split(":")[0] ?? "");
+            if (conflicting.has(k)) continue;
+            if (explicit && words[k] !== undefined && words[k] !== price.amount) {
+              delete words[k];
+              conflicting.add(k);
+              continue; // both source cells remain visible, but neither is chosen for sale
+            }
             if (words[k] === undefined) words[k] = price.amount;
             // A unit's minimum-occupancy rate is also the price for that many adults.
             const unit = /^unit(\d+)$/.exec(k);

@@ -272,7 +272,7 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
  *  Named and exported so the J13d EXPLAIN diagnostic (infra/scripts/explain-candidates.ts) plans this exact text. */
 export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
-            r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
+            r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children, r.max_infants,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
             s.markup_type, s.markup_value::text AS markup_value, s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
@@ -732,7 +732,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
 // on submission of a draft). A draft ("Taslak") never consumes allotment.
 // ---------------------------------------------------------------------------------------------
 interface Sale {
-  markup: Markup; currency: string; minorUnits: number; hotelId: string; roomId: string; maxAdults: number; maxChildren: number;
+  markup: Markup; currency: string; minorUnits: number; hotelId: string; roomId: string; maxAdults: number; maxChildren: number; maxInfants: number;
   contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
   /** S1 SPO: the offer pricing this sale's nights, resolved per stay. */
@@ -767,7 +767,7 @@ async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string,
 /** The agency's active publication of exactly this rate plan, or 404. */
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
   const row = (await client.query(
-    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
+    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children, r.max_infants,
             hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name, hc.max_stay_nights,
             s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
@@ -792,7 +792,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
   if (!row) throw httpError(404, "PRODUCT_NOT_PUBLISHED");
   return {
     markup: { type: row.markup_type, value: row.markup_value }, currency: String(row.currency).trim(), minorUnits: Number(row.minor_units),
-    hotelId: row.hotel_id, roomId: row.room_id, maxAdults: row.max_adults, maxChildren: row.max_children,
+    hotelId: row.hotel_id, roomId: row.room_id, maxAdults: row.max_adults, maxChildren: row.max_children, maxInfants: row.max_infants,
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
     maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
@@ -840,8 +840,9 @@ function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
 
 /** Atomically decrements every night and writes the nightly price snapshot. Throws 409 on any failure. */
 /** Per-room nets of one inventory night: [price] x rooms for classic plans, one occupancy price per room otherwise. */
-function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | null }, rooms: number, occupancies: RoomOcc[] | null | undefined, digits: number) {
-  const per = roomNets(row.occupancy_prices, occupancies);
+function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | null }, occupancies: RoomOcc[] | null | undefined, sale: Sale) {
+  const digits = sale.minorUnits;
+  const per = roomNets(row.occupancy_prices, occupancies, sale);
   if (per === null) throw httpError(409, "OCCUPANCY_NOT_PRICED");
   return per === undefined ? null : per.map(v => Math.round(v * 10 ** digits));
 }
@@ -869,7 +870,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       if (reason) throw httpError(409, "STAY_RESTRICTED", { reason });
     }
     const netMinor = parseMinor(updated.rows[0].price, digits);
-    const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
+    const perRoom = nightNets(updated.rows[0], occupancies, sale);
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date), perRoom });
   }
   const totalMinor = nights.reduce((s, n) => s + n.sellMinor * (n.perRoom ? 1 : rooms), 0);
@@ -915,7 +916,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
   return rows.reduce((s: number, r: any) => {
-    const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
+    const perRoom = nightNets(r, occupancies, sale);
     return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), priced, r.stay_date) * rooms);
   }, 0);
 }
@@ -1045,7 +1046,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut);
       if ((offer?.id ?? null) !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       sale.specialOffer = offer;
-      if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+      if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren + sale.maxInfants)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
       const fx = await revalidateFx(client, q.currency, q.fxRateId, q.paymentCurrency, q.paymentFxRateId);
       if (fx.paymentMinorUnits !== q.paymentMinorUnits) throw httpError(409, "PRICE_CHANGED");
@@ -1128,7 +1129,7 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
       const sale = await publishedSale(client, agencyId, b.rate_plan_id);
       if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
       if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
-        if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+        if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren + sale.maxInfants))
           throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       } else if (b.adults > sale.maxAdults * b.room_count || b.children > sale.maxChildren * b.room_count) {
         // Legacy drafts have no per-room distribution; preserve the historical aggregate check.
@@ -1216,7 +1217,7 @@ async function approveCreditBooking(bookingId: string, actorId: string, note: st
     const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
     if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
     if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
-      if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+      if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren + sale.maxInfants))
         throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
     }
     await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
