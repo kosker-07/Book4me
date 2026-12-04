@@ -639,3 +639,76 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   assert.equal(drift.status, 409);
   assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
 });
+
+test("S1-448 approved price revision changes new searches while existing booking and a failed archive stay unchanged", { skip }, async () => {
+  const { compareContractRevision } = await import("../../server/contract-import/revision-diff");
+  const { identifyRevisionChange, revisionPreviewVersion, revisionSelectionVersion } = await import("../../server/contract-import/revision-approval");
+  const { commitApprovedExcelPrices } = await import("../../server/contract-import/revision-transaction");
+  const { withTransaction } = await import("../../server/db");
+  const { audit } = await import("../../server/http");
+  const day = (offset: number) => new Date(Date.now() + (30 + offset) * 86_400_000).toISOString().slice(0,10);
+  const start=day(0), end=day(1), hotel="Revision Write Scope Test", room="STANDARD ROOM", board="All Inclusive";
+  const bytes = workbookFromRows([["HOTEL NAME",hotel],["CURRENCY","EUR"],["REGION","ANTALYA"],["CONCEPT",board],
+    ["",start,end],[room,"","","Max 2 Adults"],["ALLOTMENT","5"],["DOUBLE","1000"]]);
+  const pre=await call("POST","/api/contracts/import/preview",w.t.masterA,bytes);
+  assert.equal(pre.status,201,JSON.stringify(pre.body));
+  const saved=await call("POST",`/api/contracts/import/${pre.body.importId}/confirm`,w.t.masterA,terms);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const { hotelId, contractId } = saved.body.hotels[0];
+  await pool.query("UPDATE hotels SET status='active' WHERE id=$1",[hotelId]);
+  await pool.query("UPDATE agencies SET platform_fee_percent=0 WHERE id=$1",[w.dmcA]);
+  const plan=(await pool.query("SELECT rate_plan_id AS id FROM contract_rate_plans WHERE contract_id=$1",[contractId])).rows[0];
+  const publication=await call("POST","/api/admin/publications",w.t.admin,{ratePlanId:plan.id,agencyId:w.subA,markupType:"percent",markupValue:1});
+  assert.equal(publication.status,201,JSON.stringify(publication.body));
+  const guest = {adults:2,children:0,childAges:[]};
+  const search=async()=>{
+    const r=await call("POST","/api/agency/searches",w.t.subA,{...guest,rooms:1,roomOccupancies:[guest],
+      checkIn:start,checkOut:end,nationalities:["TR"]});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    const offer=r.body.results.find((x:any)=>x.hotel.id===hotelId&&x.room.name===room);
+    assert.ok(offer);
+    return offer;
+  };
+  const original=await search();
+  assert.equal(original.total,"1010.00");
+  const booked=await fetch(base+"/api/agency/bookings",{method:"POST",headers:{authorization:"Bearer "+w.t.subA,
+    "content-type":"application/json","Idempotency-Key":randomUUID()},body:JSON.stringify({
+      quoteId:original.quoteId,guest:{firstName:"Test",lastName:"Guest",...guest,email:"guest@test.local",phone:"+905551112233",nationality:"TR"},
+      otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}]
+    })});
+  const booking=await booked.json() as any;
+  assert.equal(booked.status,201,JSON.stringify(booking));
+  const readBooking=async()=>(await pool.query("SELECT to_jsonb(b) AS snapshot FROM booking_nights b WHERE booking_id=$1 ORDER BY stay_date",[booking.id])).rows;
+  const frozen=await readBooking();
+  assert.ok(frozen.length);
+  const oldRate={room,board,from:start,to:end,combination:"DOUBLE",amount:"1000.00",currency:"EUR",source:{sheet:"Rates",cell:"B8"}};
+  const newRate={...oldRate,amount:"1200.00",source:{sheet:"Revised",cell:"D8"}};
+  const snapshot={contractId,workbookHash:"fixture-workbook",differences:compareContractRevision([oldRate],[newRate]),unresolvedCount:0};
+  const ids=snapshot.differences.map(identifyRevisionChange);
+  const approval={approve:true,contractId,previewVersion:revisionPreviewVersion(snapshot),selectedRowIds:ids};
+  const actor=(await pool.query("SELECT id FROM users WHERE agency_id=$1 AND role='master_agency' LIMIT 1",[w.dmcA])).rows[0].id;
+  const scope={contractId,ownerAgencyId:w.dmcA,actorId:actor};
+  const deps=(archiveFails:boolean)=>({
+    transaction: withTransaction,
+    loadAuthorizedSnapshot:async(tx:import("pg").PoolClient)=>{
+      const {rows:inventory}=await tx.query(`SELECT $1::text AS "contractId", d.rate_plan_id AS "ratePlanId",
+        $2::text AS room, $3::text AS board, 'EUR' AS currency, d.stay_date::text AS date,
+        d.price::text AS price, d.occupancy_prices AS occupancy FROM inventory_daily d WHERE rate_plan_id=$4`,
+        [contractId,room,board,plan.id]);
+      return {snapshot,inventory,effectiveFrom:start,separatelyApprovedVersion:revisionSelectionVersion(snapshot,ids)};
+    },
+    archiveAndAudit:async(tx:import("pg").PoolClient, data:{changes:readonly {before:unknown;after:unknown}[]})=>{
+      if(archiveFails) throw Error("fixture archive failed");
+      const versionId=randomUUID();
+      await audit(tx,actor,w.dmcA,"contract.revision.test","hotel_contract",contractId,{ targetAgencyId:w.dmcA,
+        after:{versionId,changes:data.changes} });
+      return {versionId};
+    },
+  });
+  await assert.rejects(commitApprovedExcelPrices(deps(true),scope,approval),/fixture archive failed/);
+  assert.equal((await search()).total,"1010.00", "an archival error rolls back all nightly writes");
+  assert.deepEqual(await readBooking(),frozen);
+  assert.equal((await commitApprovedExcelPrices(deps(false),scope,approval)).updatedNights,2);
+  assert.equal((await search()).total,"1212.00", "only new searches see the approved amount");
+  assert.deepEqual(await readBooking(),frozen, "the existing booking retains its exact night and conditions snapshot");
+});
