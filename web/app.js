@@ -2571,6 +2571,14 @@ function bookingForm(o) {
     "",
     "guest-operationNote",
   );
+  note.querySelector("textarea").required = false;
+  form.addEventListener("invalid", (event) => {
+    const input = event.target;
+    if (input.validity.valueMissing) input.setCustomValidity(t("booking.requiredField"));
+  }, true);
+  form.addEventListener("input", (event) => {
+    if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
+  });
   const submit = el("button", {
       text: "Rezervasyonu oluştur",
       cls: "primary",
