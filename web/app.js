@@ -1530,6 +1530,7 @@ async function cancelBooking(id) {
       body: {},
     });
     await bookingDetail(id);
+    message(t("booking.cancelSuccess"));
   });
 }
 function selectBox(labelText, testid) {
