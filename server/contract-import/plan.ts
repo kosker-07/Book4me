@@ -9,7 +9,7 @@ export const MAX_ROWS_PER_IMPORT = 300_000;
 
 export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
 export interface RoomPlan { name: string; description: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
-  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null }
+  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null; max_text: string | null }
 export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
 
 // Q4 (docs/analysis/P5_hotel_product.md): the MARKET cell names exactly one target. A country code wins
@@ -88,7 +88,7 @@ export function planHotel(h: GridHotel): HotelPlan {
     const at = (d: string) => byDate.get(d)!;
     plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
-      releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null });
+      releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null, max_text: room.max_text });
     const first = dates[0]!, last = dates[dates.length - 1]!;
     if (!plan.validFrom || first < plan.validFrom) plan.validFrom = first;
     if (!plan.validTo || last > plan.validTo) plan.validTo = last;

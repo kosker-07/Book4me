@@ -175,7 +175,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
   fileName = fileName.slice(0, 200);
   // S1-375: compute capacityMissing for the preview so confirm can enforce it
-  const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
+  // Only flag rooms where capacity information was present (max_text) but unreadable
+  const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity && r.max_text).map(r => ({ hotel: p.name, room: r.name })));
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
     [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
