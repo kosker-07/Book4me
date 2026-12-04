@@ -91,7 +91,9 @@ async function group(code: string, name: string, members: string[]) {
 async function importWorkbook(token: string, file: Buffer) {
   const pre = await call("POST", "/api/contracts/import/preview", token, file);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, terms);
+  const capacities = pre.body.hotels.flatMap((h: { name: string; capacityMissing: string[] }) =>
+    h.capacityMissing.map(name => ({ hotel: h.name, name, adults: 2 })));
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, { ...terms, capacities });
   return { pre, ok };
 }
 async function rulesWithContract() {
