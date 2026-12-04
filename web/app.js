@@ -2410,6 +2410,7 @@ function renderOffers(initial = "") {
         el("div", { cls: "card empty" }, [
           node("div", t("hs.empty")),
           node("p", t("hs.emptyHint"), "small"),
+          ...(!offers.length ? [el("p", {cls:"small",testid:"empty-availability-hint",text:t("hs.emptyAvailabilityHint")})] : []),
         ]),
       );
       return;
