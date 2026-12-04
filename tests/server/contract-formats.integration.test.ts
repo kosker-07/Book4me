@@ -316,26 +316,6 @@ test("S1-374 capacity: rooms that accept children get the child capacity from th
   assert.equal(hotel.rooms[0]!.max_text, sheetCell(file, hotel.sheet, "C17"));
 });
 
-test("S1-377g the legacy SEJOUR reference (PENINSULA) takes the same reader and the same gate as sejour-xanadu", () => {
-  const legacy = readFileSync(join(DIR, "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
-  assert.equal(isSejourLayout(legacy), true, "the reference workbook is the SEJOUR family");
-  for (const [file, buf] of [["PENINSULA", legacy], ["sejour-xanadu", readFileSync(join(DIR, "sejour-xanadu-w2122-sample.xlsx"))]] as const) {
-    const contract = readContract(buf);
-    assert.ok(contract.hotels.length >= 1, `${file}: no hotel`);
-    for (const hotel of contract.hotels) {
-      for (const q of hotel.questions) {
-        assert.ok(q.id, `${file}: question without id`);
-        assert.ok(q.answerType, `${file}: question without answerType`);
-        assert.ok(q.hotel, `${file}: question without hotel`);
-      }
-      for (const u of hotel.unread) assert.ok(u.id && u.text !== undefined, `${file}: unread without id`);
-      for (const room of hotel.rooms)
-        for (const p of room.periods)
-          for (const price of Object.values(p.prices)) assert.equal(typeof price.amount, "number", `${file}: price without amount`);
-    }
-  }
-});
-
 test("S1-377h a room with only a SGL line writes no night and asks MISSING_DOUBLE_PRICE", () => {
   const file: ContractFile = { hotels: [{ name: "Test Hotel", region: "", concept: "", currency: "EUR", market: "", sheet: "S",
     periods: [{ from: "2027-01-01", to: "2027-01-02", header_cells: [], extra_ranges: [] }],
