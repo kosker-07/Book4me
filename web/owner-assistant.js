@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
 import { agents, agentIcon } from './ai-agent-icons.js';
 import { renderMarkdown } from './markdown-lite.js';
+import { atlasUnavailableNotice } from './atlas-reply-status.js';
 
 // Agent chat window (POST /api/ai/assistant/ask). Built on the behaviour of #684 / #647 (context, prompt chips, labelled AI answer, safe markdown).
 // States: sending (static text, no looping motion), answer, error (the translated real error stays in the thread with a retry button, it is not a toast).
@@ -60,9 +61,11 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       if (currentContext) body.context = currentContext;
       const data = await api('/api/ai/assistant/ask', { method: 'POST', body });
       // base: each status has its own translated text; the model's answer is rendered as safe markdown (#830) and labelled beside it
+      const unavailable = atlasUnavailableNotice(data, t);
       let shown = data.answer;
       if (!shown) {
-        if (data.status === 'disabled') shown = t('ai.assistant.disabled');
+        if (unavailable) shown = unavailable;
+        else if (data.status === 'disabled') shown = t('ai.assistant.disabled');
         else if (data.error === 'AI_NOT_CONFIGURED') shown = t('ai.assistant.notConfigured');
         else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) shown = t('ai.assistant.providerError');
         else shown = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
@@ -72,6 +75,11 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       if (data.answer) {
         const holder = el('div', 'ai-answer');
         holder.append(el('p', 'ai-answer-label', t('ai.answer.label')), answer);
+        if (unavailable) {
+          const notice = el('p', 'ai-chat-error', unavailable);
+          notice.setAttribute('role', 'status');
+          holder.append(notice);
+        }
         reply.querySelector('.ai-chat-sending').replaceWith(holder);
       } else reply.querySelector('.ai-chat-sending').replaceWith(answer);
     } catch (error) {
