@@ -316,29 +316,7 @@ jobs:
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf100"
           DATABASE_URL="$BASE/bed4book_perf100" npm run db:migrate
-          # J6 and the PR smoke test share one host-wide measurement lock (CI-23/F7).
-          exec 9>/tmp/bed4book-perf.lock
-          if ! flock -w 600 9; then
-            echo "HOST BUSY: timed out waiting for the performance measurement lock; J6 not measured" >&2
-            exit 1
-          fi
-          deadline=$(( $(date +%s) + 900 ))
-          while true; do
-            load1=$(cut -d" " -f1 /proc/loadavg)
-            cpus=$(nproc)
-            echo "perf-host (J6): 1-min load ${load1}, ${cpus} CPUs, $(date -u +%FT%TZ)"
-            if awk -v l="$load1" -v c="$cpus" 'BEGIN { exit !(l < c) }'; then break; fi
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "HOST BUSY: 1-min load average ${load1} >= nproc ${cpus} after 15 min; J6 not measured" >&2
-              exit 1
-            fi
-            sleep 15
-          done
-          uptime
-          result=0
-          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts || result=$?
-          uptime
-          exit "$result"
+          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts
 
       - name: Host snapshot (end)  # CI-13 #598: read-only, never fails the job
         if: always()
