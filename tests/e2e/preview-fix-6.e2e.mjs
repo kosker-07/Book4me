@@ -43,6 +43,9 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900, requ
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
+    const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status:"pending",total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
+    if (pathname === "/api/agency/bookings/b1") return route.fulfill({json:booking});
+    if (pathname === "/api/agency/bookings") return route.fulfill({json:{items:[booking]}});
     if (pathname === "/api/agency/searches") return route.fulfill({ json: { results: offers, pagination: { page: 1, limit: 50, total: offers.length, hasMore: false } } });
     return route.fulfill({ json: { items: [] } });
   });
@@ -74,6 +77,16 @@ try {
     await page.getByTestId("booking-submit").click();
     await expect.poll(()=>requests.length).toBe(1);
     expect(requests[0].operationNote ?? "").toBe("");
+    await page.close();
+  }
+  for (const locale of ["tr-TR","en-US"]) {
+    const price = locale === "tr-TR" ? "1.190,70 EUR" : "1,190.70 EUR";
+    const page = await open({offers:today().slice(0,1).map(o=>({...o,total:"1190.70",payment:{currency:"EUR",total:"1190.70"}})),locale,requests:[]});
+    await expect(page.getByTestId("result-card").first()).toContainText(price);
+    await gotoReady(page, origin + "/?page=bookings");
+    await expect(page.getByTestId("booking-row").first()).toContainText(price);
+    await page.getByTestId("booking-detail").first().click();
+    await expect(page.locator("#view")).toContainText(price);
     await page.close();
   }
 } finally {
