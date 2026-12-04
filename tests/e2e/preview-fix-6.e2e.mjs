@@ -34,13 +34,15 @@ const today = () => base.map(([name, category, board, total, days], i) => ({
 const future = () => today().map((o, i) => ({ ...o, boardCode: ["AI", "HB", "AI", "BB", "BB", "HB", "BB", "HB"][i], freeCancellation: i % 2 === 0, amenities: ["wifi", "pool", "beach", "spa", "parking", "kidsclub", "fitness", "restaurant"].slice(0, 2 + (i % 7)), distanceKm: { centre: 1 + i, airport: null } }));
 
 let browser;
-async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [], cancellationPolicy = null, cancelRequests = [], cancelError = false }) {
+async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [], cancellationPolicy = null, cancelRequests = [], cancelError = false, financeMode = false }) {
   const page = await browser.newPage({ viewport: { width, height }, locale });
   const lang = locale.slice(0, 2);
   await page.route("**/api/**", route => {
     const { pathname } = new URL(route.request().url());
-    const profile = { id: "ag", userId: "ag", role: "sub_agency", agencyId: "a1", language: lang };
+    const profile = { id: "ag", userId: "ag", role: financeMode ? "system_admin" : "sub_agency", agencyId: "a1", language: lang };
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+    if (pathname === "/api/finance/balances") return route.fulfill({json:{items:[{party_kind:"ai_provider_payable",currency:"EUR",debit:0,credit:10,balance:-10}]}});
+    if (pathname === "/api/finance/ledger") return route.fulfill({json:{entries:[{postedAt:"2026-11-01T00:00:00Z",kind:"expense",currency:"EUR",lines:[{partyKind:"expense",debit:10,credit:0}]}]}});
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
     const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status,cancellation_policy:cancellationPolicy,total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
@@ -51,6 +53,7 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900, requ
     if (pathname === "/api/agency/searches") return route.fulfill({ json: { results: offers, pagination: { page: 1, limit: 50, total: offers.length, hasMore: false } } });
     return route.fulfill({ json: { items: [] } });
   });
+  if(financeMode){await gotoReady(page,origin+"/?page=finance");return page;}
   await gotoReady(page, origin + "/?page=search");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("result-card")).toHaveCount(offers.length);
@@ -178,6 +181,20 @@ try {
     expect(a.x+a.width<=b.x || b.x+b.width<=a.x || a.y+a.height<=b.y || b.y+b.height<=a.y).toBe(true);
     expect(await logo.evaluate(e=>getComputedStyle(e).backgroundImage)).toContain("bed4book-logo.png");
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.close();
+  }
+  for(const [locale,payable,expense,range,previous] of [["en-US","AI provider payable","Expense","Date range","Previous month"],["tr-TR","Yapay zekâ sağlayıcısına borç","Gider","Tarih aralığı","Önceki ay"]]){
+    const page=await open({offers:[],locale,requests:[],financeMode:true});
+    await expect(page.getByRole("cell",{name:payable,exact:true})).toBeVisible();
+    await expect(page.getByRole("cell",{name:expense,exact:true}).first()).toBeVisible();
+    await expect(page.getByText("ai_provider_payable",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("expense",{exact:true})).toHaveCount(0);
+    await expect(page.locator("input[type=date]")).toHaveCount(0);
+    await page.getByRole("textbox",{name:range}).click();
+    await expect(page.locator(".b4b-calendar")).toBeVisible();
+    await expect(page.getByRole("button",{name:previous})).toBeEnabled();
+    await page.getByRole("button",{name:previous}).click();
+    await expect(page.locator(".b4b-calendar-grid button").first()).toBeEnabled();
     await page.close();
   }
 } finally {
