@@ -598,3 +598,44 @@ test("S1.41 a reviewed workbook answer needs its own price approval and edited a
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.ok(await count("SELECT count(*) AS n FROM inventory_daily") > oldCount);
 });
+
+test("S1-432 authorized existing-contract Excel preview is exact, read-only, scoped, and refuses unverified live prices", { skip }, async () => {
+  const data = (amount: string, hotel = "Revision Preview Hotel") => workbookFromRows([
+    ["HOTEL NAME",hotel],["CURRENCY","EUR"],["REGION","ANTALYA"],["CONCEPT","All Inclusive"],
+    ["","2027-04-01","2027-04-03"],["STANDARD ROOM","","","Max 2 Adults"],["ALLOTMENT","5"],["DOUBLE",amount],
+  ]);
+  const source = data("1000");
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, source);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const approved = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const id = approved.body.hotels[0].contractId;
+  const path = `/api/admin/contracts/${id}/excel-revision-preview`;
+  const old = await count("SELECT count(*) AS n FROM contract_imports");
+  const auditBefore = await count("SELECT count(*) AS n FROM audit_logs");
+  const same = await call("POST", path, w.t.masterA, source);
+  assert.equal(same.status, 200, JSON.stringify(same.body));
+  assert.equal(same.body.contractId, id);
+  assert.equal(same.body.readOnly, true);
+  assert.deepEqual(same.body.differences, []);
+  const replacement = await call("POST", path, w.t.masterA, data("1200"));
+  assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
+  assert.deepEqual(replacement.body.differences.map((d: any) =>
+    [d.kind, d.system[0].amount, d.workbook[0].amount, d.system[0].source, d.workbook[0].source]),
+    [["price","1000.00","1200.00",{sheet:"Rates",cell:"B8"},{sheet:"Rates",cell:"B8"}]]);
+  const wrongHotel = await call("POST", path, w.t.masterA, data("1200", "Not the selected hotel"));
+  assert.equal(wrongHotel.status, 400);
+  assert.equal(wrongHotel.body.error, "REVISION_HOTEL_MISMATCH");
+  const foreign = await call("POST", path, w.t.masterB, source);
+  const absent = await call("POST", "/api/admin/contracts/4e5e9778-4699-41a3-a1da-8ac67f7c77dd/excel-revision-preview", w.t.masterB, source);
+  assert.equal(foreign.status, 404);
+  assert.equal(absent.status, 404);
+  assert.deepEqual(foreign.body, absent.body);
+  assert.equal(await count("SELECT count(*) AS n FROM contract_imports"), old);
+  assert.equal(await count("SELECT count(*) AS n FROM audit_logs"), auditBefore);
+  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows, [{ price: "1000.00" }]);
+  await pool.query("UPDATE inventory_daily SET price = 1050 WHERE stay_date = '2027-04-01'");
+  const drift = await call("POST", path, w.t.masterA, source);
+  assert.equal(drift.status, 409);
+  assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
+});

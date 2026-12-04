@@ -263,3 +263,57 @@ async function history(ctx){
     tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'),original);tbl.append(tr)}
   const w=node('div',undefined,'scroll');w.append(tbl);view().append(card(t('ci.recent'),w));
 }
+
+export function contractRevisionPanel(contractId, contractName){
+  const panel=node('section');panel.dataset.testid='excel-revision-panel';
+  panel.append(node('p',contractName,'chip'),node('p',t('ci.revisionReadOnly'),'muted small'));
+  const form=node('form'), result=node('div');result.dataset.testid='excel-revision-result';
+  const file=input(t('l10n.contractFileXlsxAtMost'),'revisionFile','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'excel-revision-file'});
+  const submit=node('button',t('ci.revisionCompare'),'primary');submit.type='submit';submit.disabled=true;submit.dataset.testid='excel-revision-compare';
+  let busy=false;
+  file.i.onchange=()=>{result.replaceChildren();submit.disabled=busy||!file.i.files?.length;};
+  form.append(file.l,submit);
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    if(busy||!file.i.files?.length)return;
+    busy=true;submit.disabled=true;file.i.disabled=true;result.replaceChildren();
+    try{
+      const res=await fetch('/api/admin/contracts/'+encodeURIComponent(contractId)+'/excel-revision-preview',{
+        method:'POST',body:file.i.files[0],cache:'no-store',credentials:'same-origin',
+        headers:{'Content-Type':'application/octet-stream','X-Requested-With':'bed4book'}
+      });
+      const data=await res.json();
+      if(!res.ok){
+        const key={REVISION_HOTEL_MISMATCH:'ci.revisionWrongHotel',REVISION_BASELINE_UNVERIFIED:'ci.revisionBaseline',
+          REVISION_LIVE_PRICE_DRIFT:'ci.revisionLiveDrift'}[data.error];
+        return result.append(node('p',key?t(key):t('ci.revisionFailed'),'danger'));
+      }
+      if(data.contractId!==contractId||data.readOnly!==true||!Array.isArray(data.differences))throw Error('invalid preview response');
+      const kinds={price:'ci.revisionPrice',currency:'ci.revisionCurrency',added:'ci.revisionAdded',removed:'ci.revisionRemoved',
+        ambiguous:'ci.revisionAmbiguous',unread:'ci.revisionUnread'};
+      const rows=node('ul');
+      for(const d of data.differences){
+        const item=node('li');
+        item.append(node('strong',t(kinds[d.kind]||'ci.revisionUnread')));
+        for(const [label,values] of [['ci.revisionCurrent',d.system],['ci.revisionWorkbook',d.workbook]]){
+          for(const v of values||[]){
+            const source=v.source?.sheet&&v.source?.cell?' ('+v.source.sheet+'!'+v.source.cell+')':'';
+            item.append(node('p',t(label)+': '+[v.room,v.board,dateTR(v.from)+' → '+dateTR(v.to),v.combination,
+              v.amount+' '+v.currency].join(' · ')+source));
+          }
+        }
+        rows.append(item);
+      }
+      if(data.differences.length)result.append(rows);
+      for(const row of data.capacities||[]){
+        const triple=c=>[c.adults,c.children,c.infants].join('/');
+        result.append(node('p',t('ci.revisionCapacity')+': '+row.room+' · '+triple(row.current)+' → '+triple(row.proposed)));
+      }
+      const notes=[...(data.unread||[]),...(data.questions||[]),...(data.warnings||[])];
+      for(const row of notes)result.append(node('p',[row.sheet,row.cell,row.message||row.value||row.code].filter(Boolean).join(' · '),'danger'));
+      if(!data.differences.length&&!data.capacities?.length&&!notes.length)result.append(node('p',t('ci.revisionNoDifference')));
+    }catch{result.append(node('p',t('ci.revisionFailed'),'danger'));}
+    finally{busy=false;file.i.disabled=false;submit.disabled=!file.i.files?.length;}
+  };
+  panel.append(form,result);return panel;
+}
