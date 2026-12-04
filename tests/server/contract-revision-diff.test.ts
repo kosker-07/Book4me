@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareContractRevision, type RevisionRate } from "../../server/contract-import/revision-diff";
+import { compareContractRevision, revisionDecimalIdentity, type RevisionRate } from "../../server/contract-import/revision-diff";
 
 const base: RevisionRate = Object.freeze({ room: "Standard", board: "AI", from: "2027-04-01", to: "2027-04-03",
   combination: "2 AD + 1 child (3–11.99), per room", amount: "1000.00", currency: "EUR", source: Object.freeze({ sheet: "Rates", cell: "B7" }) });
@@ -30,4 +30,12 @@ test("S1-432 conflicting prices preserve evidence instead of choosing the first 
   const a = { ...base, amount: "900.00", source: { sheet: "Rates", cell: "C7" } };
   const b = { ...base, amount: "1200.00", source: { sheet: "Rates", cell: "D7" } };
   assert.deepEqual(compareContractRevision([base], [a,b]), [{ kind: "ambiguous", system: [base], workbook: [a,b] }]);
+});
+
+test("S1-432 a price identity ignores decimal formatting without rounding actual drift", () => {
+  assert.equal(revisionDecimalIdentity("1000"), revisionDecimalIdentity("1000.00"));
+  assert.equal(revisionDecimalIdentity("00070.001000"), "70.001");
+  assert.notEqual(revisionDecimalIdentity("1000.001"), revisionDecimalIdentity("1000"));
+  assert.notEqual(revisionDecimalIdentity("1000.01"), revisionDecimalIdentity("1000"));
+  assert.equal(revisionDecimalIdentity("not an amount"), null);
 });

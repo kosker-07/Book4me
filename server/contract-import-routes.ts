@@ -9,8 +9,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, ownedHotel, productParentAgencyId, productReaders, productWriters, uploadOwnerAgencyId } from "./admin-routes";
-import { compareContractRevision, type RevisionRate } from "./contract-import/revision-diff";
-import { validateRatePlanTerms } from "./validation";
+import { compareContractRevision, revisionDecimalIdentity, type RevisionRate } from "./contract-import/revision-diff";
+import { identifyRevisionChange, planApprovedRevision, revisionPreviewVersion, revisionSelectionVersion } from "./contract-import/revision-approval";
+import { commitApprovedExcelPrices, ExcelRevisionStopped } from "./contract-import/revision-transaction";
+import { prepareRevisionNightlyPrices, revisionOccupancyKey } from "./contract-import/revision-nightly";
+import { finalizeApprovedRevisionVersion, projectApprovedRevision } from "./contract-import/revision-version";
+import { UUID_RE, validateRatePlanTerms } from "./validation";
 import { detectPriceAnomalies, type ComparablePrice, type PriceAnomaly } from "./contract-import/price-review";
 import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel, type GridSource } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
@@ -236,23 +240,68 @@ const REVISION_TARGET_SQL = `SELECT c.hotel_id, h.owner_agency_id FROM hotel_con
   JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1`;
 
 // S1.41 §3: compare only. This is not the new-import endpoint and deliberately has no write path.
-contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...productReaders, raw, h(async (req, res) => {
-  const id = uuidParam(req), scope = await ownedHotel(pool, req, REVISION_TARGET_SQL, id);
-  const owner = scope.owner_agency_id;
-  const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+function decodeRevisionWorkbook(file:Buffer) {
+  let grid, unread: unknown[] = [];
+  try {
+    grid = readGridPreview(file);
+    if (!grid.hotels.length || isSejourLayout(file)) {
+      const parsed = readContract(file);
+      if (parsed.hotels.length) { grid = contractToGrid(parsed); unread = parsed.hotels.flatMap(h => h.unread); }
+    }
+  } catch (e: any) {
+    if (e?.message === "FILE_TOO_LARGE") throw httpError(413, "FILE_TOO_LARGE");
+    if (e?.message === "NO_HOTELS_FOUND") throw httpError(400, "NO_HOTELS_FOUND");
+    throw httpError(400, "INVALID_XLSX");
+  }
+  return {grid,unread};
+}
+
+type ArchivedPlan = { plan:HotelPlan; id:string; workbook:Buffer|null; kind?:string|null; hotelIndex:number;
+  questions?:{id:string;answer?:string|null}[]; answers?:{id:string;value:string}[]; datedAllotments?:AllotmentResolution[] };
+function revalidateRevisionBaseline(cached:ArchivedPlan):HotelPlan {
+  // A previously finalized revision already stores a full verified projection with per-row lineage.
+  // An older ordinary import might have consumed shadow cells. Rebuild it from the original bytes.
+  if(cached.kind==="target-contract-revision")return cached.plan;
+  if(!Buffer.isBuffer(cached.workbook))throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  let grid: ReturnType<typeof decodeRevisionWorkbook>["grid"];
+  try { ({grid}=decodeRevisionWorkbook(cached.workbook)); }
+  catch { throw httpError(409,"REVISION_BASELINE_UNVERIFIED"); }
+  const hotel=grid.hotels[cached.hotelIndex];
+  if(!hotel || hotel.name.trim()!==cached.plan.name||hotel.concept.trim()!==cached.plan.concept ||
+      hotel.currency.trim().toUpperCase()!==cached.plan.currency)throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  const answers=new Map<string,string>();
+  for(const row of cached.questions??[])if(row.answer)answers.set(row.id,row.answer);
+  for(const row of cached.answers??[])answers.set(row.id,row.value);
+  const doubles=new Map<string,number>();
+  for(const q of hotel.questions??[]){
+    if(q.code!=="MISSING_DOUBLE_PRICE")continue;
+    const answer=answers.get(q.id), value=answer?Number(answer.replace(",",".")):NaN;
+    if(!answer||!validAnswerValue("number",answer)||!Number.isFinite(value)||value<=0)
+      throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+    doubles.set(q.id,value);
+  }
+  const plan=planHotel(hotel,doubles,cached.datedAllotments??[]);
+  if(rowCount([plan])>MAX_ROWS_PER_IMPORT)throw httpError(409,"REVISION_BASELINE_UNVERIFIED");
+  return plan;
+}
+
+async function readRevisionComparison(db: { query: import("pg").PoolClient["query"] }, id: string, owner: string, file: Buffer) {
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
-  const target = (await pool.query(`SELECT c.id, c.name, h.name AS hotel FROM hotel_contracts c
+  const target = (await db.query(`SELECT c.id, c.name, c.status, h.name AS hotel FROM hotel_contracts c
     JOIN hotels h ON h.id = c.hotel_id WHERE c.id = $1 AND h.owner_agency_id = $2`, [id, owner])).rows[0];
   if (!target) throw httpError(404, "NOT_FOUND");
-  const baseline = (await pool.query(`SELECT
-      COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id
-    FROM contract_imports i CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
+  const baseline = (await db.query(`SELECT
+      COALESCE(i.preview->'approvedPlans', i.preview->'plans')->((j.hotel->>'index')::int) AS plan, i.id, o.workbook,
+      i.preview->>'kind' AS kind, (j.hotel->>'index')::int AS "hotelIndex", i.preview->'questions' AS questions,
+      i.result->'answers' AS answers, i.result->'datedAllotments' AS "datedAllotments"
+    FROM contract_imports i LEFT JOIN contract_import_originals o ON o.import_id=i.id
+      CROSS JOIN LATERAL jsonb_array_elements(i.result->'hotels') j(hotel)
     WHERE i.owner_agency_id = $1 AND i.status = 'confirmed' AND j.hotel->>'contractId' = $2
-    ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as { plan?: HotelPlan; id: string } | undefined;
+    ORDER BY i.confirmed_at DESC, i.id DESC LIMIT 1`, [owner, id])).rows[0] as ArchivedPlan | undefined;
   if (!baseline?.plan) throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
-  const previous = baseline.plan;
-  const ratePlans = (await pool.query(`SELECT p.id, p.board_name, p.currency, p.import_meta->>'importId' AS "importId",
+  const previous = revalidateRevisionBaseline(baseline);
+  const ratePlans = (await db.query(`SELECT p.id, p.board_name, p.currency, p.active, p.cancellation_policy, p.payment_terms, p.import_meta->>'importId' AS "importId",
       r.name, r.max_adults AS adults, r.max_children AS children, r.max_infants AS infants
     FROM contract_rate_plans cp JOIN rate_plans p ON p.id = cp.rate_plan_id JOIN rooms r ON r.id = p.room_id
     JOIN hotels h ON h.id = r.hotel_id
@@ -267,8 +316,8 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...
       row.board_name !== boardName || String(row.currency).trim() !== previous.currency))
     throw httpError(409, "REVISION_BASELINE_UNVERIFIED");
 
-  const daily = (await pool.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
-      d.occupancy_prices AS occupancy
+  const daily = (await db.query(`SELECT d.rate_plan_id, d.stay_date::text AS day, d.price::text AS amount,
+      d.occupancy_prices AS occupancy, d.allotment,d.min_stay,d.release_days
     FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
     JOIN rate_plans p ON p.id = d.rate_plan_id JOIN rooms r ON r.id = p.room_id JOIN hotels h ON h.id = r.hotel_id
     WHERE cp.contract_id = $1 AND h.owner_agency_id = $2 LIMIT $3`, [id, owner, MAX_ROWS_PER_IMPORT + 1])).rows;
@@ -282,22 +331,14 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...
     const room = byRoom.get(key(row.name))!, days = byPlan.get(row.id);
     return !days || days.size !== room.dates.length || room.dates.some((d, i) => {
       const live = days.get(d);
-      return !live || live.amount !== room.prices[i] || occupancy(live.occupancy) !== occupancy(room.occupancy[i] ?? null);
+      if (!live) return true;
+      const amount = revisionDecimalIdentity(live.amount);
+      return amount === null || amount !== revisionDecimalIdentity(room.prices[i]!) ||
+        occupancy(live.occupancy) !== occupancy(room.occupancy[i] ?? null);
     });
   })) throw httpError(409, "REVISION_LIVE_PRICE_DRIFT");
 
-  let grid, unread: unknown[] = [];
-  try {
-    grid = readGridPreview(file);
-    if (!grid.hotels.length || isSejourLayout(file)) {
-      const parsed = readContract(file);
-      if (parsed.hotels.length) { grid = contractToGrid(parsed); unread = parsed.hotels.flatMap(h => h.unread); }
-    }
-  } catch (e: any) {
-    if (e?.message === "FILE_TOO_LARGE") throw httpError(413, "FILE_TOO_LARGE");
-    if (e?.message === "NO_HOTELS_FOUND") throw httpError(400, "NO_HOTELS_FOUND");
-    throw httpError(400, "INVALID_XLSX");
-  }
+  const { grid, unread } = decodeRevisionWorkbook(file);
   if (grid.hotels.length !== 1 || key(grid.hotels[0]!.name) !== key(target.hotel))
     throw httpError(400, "REVISION_HOTEL_MISMATCH");
   const workbook = grid.hotels[0]!;
@@ -316,8 +357,177 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...
     return proposed.adults === current.adults && proposed.children === current.children && proposed.infants === current.infants
       ? [] : [{ room: row.name, current, proposed }];
   });
-  res.json({ contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
-    differences: compareContractRevision(before, after), capacities, unread, questions: workbook.questions ?? [], warnings: grid.warnings });
+  const differences = compareContractRevision(before, after);
+  const questions = workbook.questions ?? [];
+  const inventory = ratePlans.flatMap(rate => [...(byPlan.get(rate.id)?.values() ?? [])].map(n => ({
+    contractId: target.id, ratePlanId: rate.id, room: rate.name, board: rate.board_name, currency: String(rate.currency).trim(),
+    date: n.day, price: n.amount, occupancy: n.occupancy,
+    sourceRates:(byRoom.get(key(rate.name))?.priceCells??[]).map(cell=>({...cell,room:rate.name,board:rate.board_name,combination:cell.combination.label})),
+  })));
+  // Bind the human review to prices and terms in the authoritative version, not merely the visible diff.
+  // Reservation counters are intentionally excluded: a new reservation does not redefine the approved tariff.
+  const fingerprint=createHash("sha256");
+  fingerprint.update(JSON.stringify([baseline.id,target.status,ratePlans.map(p=>[p.id,p.board_name,p.currency,p.active,
+    p.cancellation_policy,p.payment_terms,p.adults,p.children,p.infants])])+"\n");
+  for(const n of [...daily].sort((a,b)=>a.rate_plan_id.localeCompare(b.rate_plan_id)||a.day.localeCompare(b.day)))
+    fingerprint.update(JSON.stringify([n.rate_plan_id,n.day,revisionDecimalIdentity(n.amount),occupancy(n.occupancy),n.allotment,n.min_stay,n.release_days])+"\n");
+  const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"),
+    baselineIdentity:fingerprint.digest("hex"),differences,
+    unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };
+  return { snapshot, previous, inventory, priorImportId: baseline.id, expectedRatePlans: ratePlans.map(r => r.id),
+    response: { contractId: target.id, contract: target.name, hotel: target.hotel, readOnly: true,
+      version: revisionPreviewVersion(snapshot), unresolvedCount: snapshot.unresolvedCount, differences: differences.map(row => ({ ...row, rowId: identifyRevisionChange(row),
+        supportedPrice:row.kind==='price' && row.system.length===1 && row.workbook.length===1 && Boolean(revisionOccupancyKey(row.system[0]!.combination)) })),
+      capacities, unread, questions, warnings: grid.warnings } };
+}
+
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-preview", ...productReaders, raw, h(async (req, res) => {
+  const id = uuidParam(req), file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  const compared = await withTransaction(async client => {
+    const scope = await ownedHotel(client, req, REVISION_TARGET_SQL, id);
+    return readRevisionComparison(client, id, scope.owner_agency_id, file);
+  });
+  res.json(compared.response);
+}));
+
+
+const REVISION_DRAFT_KIND = "target-contract-revision";
+const revisionHash = /^[0-9a-f]{64}$/;
+const revisionIdAndVersion = (body: any) => {
+  if (typeof body?.revisionId !== "string" || !UUID_RE.test(body.revisionId)
+      || typeof body?.version !== "string" || !revisionHash.test(body.version))
+    throw httpError(400, "REVISION_SELECTION_INVALID");
+  return { revisionId: body.revisionId, version: body.version };
+};
+const authorizeRevision = async (db: { query: import("pg").PoolClient["query"] }, req: AuthedRequest, id: string) => {
+  const target = await ownedHotel(db, req, REVISION_TARGET_SQL, id);
+  return { contractId: id, ownerAgencyId: target.owner_agency_id, hotelId: target.hotel_id, actorId: req.auth!.sub };
+};
+
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-prepare", ...productWriters, raw, h(async (req, res) => {
+  const id = uuidParam(req), version = req.get("x-revision-version") ?? "";
+  const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  let uploadedName = "";
+  try { uploadedName = decodeURIComponent(req.get("x-file-name") ?? ""); } catch { /* keep the safe fallback */ }
+  const cleanName = uploadedName.replace(/[\/\\\x00-\x1f\x7f]/g, "_").trim();
+  const fileName = /\.xlsx$/i.test(cleanName)
+    ? Array.from(cleanName.slice(0,-5)).slice(0,195).join("") + cleanName.slice(-5)
+    : "excel-revision.xlsx";
+  let rowIds: unknown;
+  try { rowIds = JSON.parse(req.get("x-revision-selection") ?? "null"); } catch { rowIds = null; }
+  if (!revisionHash.test(version) || !Array.isArray(rowIds) || !rowIds.length || rowIds.length > 64 ||
+      rowIds.some(id => typeof id !== "string" || !revisionHash.test(id))) throw httpError(400, "REVISION_SELECTION_INVALID");
+  const selectedRowIds = [...rowIds] as string[];
+  const stored = await withTransaction(async client => {
+    const scope = await authorizeRevision(client, req, id);
+    const read = await readRevisionComparison(client, id, scope.ownerAgencyId, file);
+    const input = { approve:true, contractId:id, previewVersion:version, selectedRowIds };
+    const checked = planApprovedRevision(read.snapshot, input);
+    const needsSecond = !checked.ok && checked.error === "REVISION_PRICE_REVIEW_REQUIRED";
+    if (!checked.ok && !needsSecond) throw httpError(409, checked.error);
+    const proof = revisionSelectionVersion(read.snapshot,selectedRowIds);
+    // Validate the write scope before archiving a pending change. This does not grant the second approval.
+    const candidates=planApprovedRevision(read.snapshot,{...input,verifiedSecondApproval:proof});
+    if(!candidates.ok)throw httpError(409,candidates.error);
+    const projected=prepareRevisionNightlyPrices(id,new Date().toISOString().slice(0,10),candidates.changes,read.inventory);
+    if(!projected.ok)throw httpError(409,projected.error);
+    const metadata = { kind:REVISION_DRAFT_KIND, targetContractId:id, version, selectedRowIds, proof, needsSecond };
+    const row = (await client.query(`INSERT INTO contract_imports(owner_agency_id,uploaded_by,file_name,file_sha256,preview)
+      VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id`,
+      [scope.ownerAgencyId,scope.actorId,fileName,read.snapshot.workbookHash,JSON.stringify(metadata)])).rows[0];
+    await client.query("INSERT INTO contract_import_originals(import_id,workbook) VALUES($1,$2)",[row.id,file]);
+    await audit(client,scope.actorId,scope.ownerAgencyId,"contract.revision.prepared","hotel_contract",id,
+      {targetAgencyId:scope.ownerAgencyId,after:{revisionId:row.id, version, selectedRowIds, needsSecond}});
+    return {revisionId:row.id,version,needsSecond,applied:false};
+  });
+  res.status(201).json(stored);
+}));
+
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-price-review", ...productWriters, h(async (req,res) => {
+  const id = uuidParam(req), input = revisionIdAndVersion(req.body);
+  if (req.body?.approve !== true) throw httpError(400,"REVISION_APPROVAL_REQUIRED");
+  await withTransaction(async client => {
+    const scope = await authorizeRevision(client,req,id);
+    const changed = await client.query(`UPDATE contract_imports SET preview=jsonb_set(preview,'{secondApproval}',
+        jsonb_build_object('proof',preview->>'proof','actorId',$5::text,'approvedAt',now()))
+      WHERE id=$1 AND owner_agency_id=$2 AND status='preview' AND preview->>'kind'='target-contract-revision'
+        AND preview->>'targetContractId'=$3 AND preview->>'version'=$4 AND (preview->>'needsSecond')::boolean
+        AND NOT (preview ? 'secondApproval') AND EXISTS(SELECT 1 FROM contract_import_originals o WHERE o.import_id=contract_imports.id)`,
+      [input.revisionId,scope.ownerAgencyId,id,input.version,scope.actorId]);
+    if (changed.rowCount!==1) throw httpError(409,"REVISION_PRICE_REVIEW_UNAVAILABLE");
+    await audit(client,scope.actorId,scope.ownerAgencyId,"contract.revision.second_approved","hotel_contract",id,
+      {targetAgencyId:scope.ownerAgencyId,after:{revisionId:input.revisionId,version:input.version}});
+  });
+  res.json({revisionId:input.revisionId,version:input.version,approved:true,applied:false});
+}));
+
+contractImportRouter.post("/api/admin/contracts/:id/excel-revision-apply", ...productWriters, h(async (req,res) => {
+  const id=uuidParam(req), input=revisionIdAndVersion(req.body);
+  if (req.body?.approve!==true) throw httpError(400,"REVISION_APPROVAL_REQUIRED");
+  const scope=await authorizeRevision(pool,req,id);
+  const load = async (db: {query: import("pg").PoolClient["query"]}) => {
+    const result = (await db.query(`SELECT i.preview,o.workbook FROM contract_imports i
+      JOIN contract_import_originals o ON o.import_id=i.id
+      WHERE i.id=$1 AND i.owner_agency_id=$2 AND i.status='preview' AND i.preview->>'kind'='target-contract-revision'
+        AND i.preview->>'targetContractId'=$3 AND i.preview->>'version'=$4`,
+      [input.revisionId,scope.ownerAgencyId,id,input.version])).rows[0];
+    if (!result) throw httpError(404,"REVISION_NOT_FOUND");
+    return result;
+  };
+  // Exact retry of a committed approval must not write the same nights or create a new audit version.
+  const completed = async () => {
+    const row=(await pool.query(`SELECT result->>'updatedNights' AS "updatedNights" FROM contract_imports
+      WHERE id=$1 AND owner_agency_id=$2 AND status='confirmed' AND preview->>'kind'='target-contract-revision'
+        AND preview->>'targetContractId'=$3 AND preview->>'version'=$4`,[input.revisionId,scope.ownerAgencyId,id,input.version])).rows[0];
+    const count=Number(row?.updatedNights);
+    return Number.isSafeInteger(count)&&count>0 ? {contractId:id,versionId:input.revisionId,updatedNights:count,replayed:true} : null;
+  };
+  const prior=await completed();
+  if(prior){res.json(prior);return;}
+  let before: Awaited<ReturnType<typeof load>>;
+  try { before=await load(pool); }
+  catch(e){
+    const retry=await completed();
+    if(retry){res.json(retry);return;}
+    throw e;
+  }
+  if (!Array.isArray(before.preview.selectedRowIds)) throw httpError(409,"REVISION_SELECTION_INVALID");
+  const selectedRowIds: string[] = before.preview.selectedRowIds;
+  let compared: Awaited<ReturnType<typeof readRevisionComparison>> | null = null;
+  try {
+    const applied = await commitApprovedExcelPrices({
+      transaction:withTransaction,
+      loadAuthorizedSnapshot:async (client: import("pg").PoolClient) => {
+        const current=await authorizeRevision(client,req,id);
+        if (current.ownerAgencyId!==scope.ownerAgencyId || current.hotelId!==scope.hotelId)
+          throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
+        const row=await load(client);
+        if (JSON.stringify(row.preview.selectedRowIds)!==JSON.stringify(selectedRowIds))
+          throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
+        compared=await readRevisionComparison(client,id,scope.ownerAgencyId,row.workbook);
+        return {snapshot:compared.snapshot,inventory:compared.inventory,effectiveFrom:new Date().toISOString().slice(0,10),
+          separatelyApprovedVersion:row.preview.secondApproval?.proof};
+      },
+      archiveAndAudit:async (client, data) => {
+        if (!compared) throw new ExcelRevisionStopped("REVISION_PREVIEW_STALE");
+        const result = await finalizeApprovedRevisionVersion(client,{
+          reviewId:input.revisionId,ownerAgencyId:scope.ownerAgencyId,contractId:id,hotelId:scope.hotelId,version:input.version,
+          priorImportId:compared.priorImportId,ratePlanIds:compared.expectedRatePlans,
+          projected:projectApprovedRevision(compared.previous,data.changes),changes:data.changes,updatedNights:data.updatedNights,
+        });
+        await audit(client,scope.actorId,scope.ownerAgencyId,"contract.revision.applied","hotel_contract",id,
+          {targetAgencyId:scope.ownerAgencyId,after:{revisionId:result.versionId,updatedNights:data.updatedNights,changes:data.changes}});
+        return result;
+      },
+    },scope,{approve:true,contractId:id,previewVersion:input.version,selectedRowIds});
+    res.json({...applied,contractId:id});
+  } catch(e: any) {
+    const retry=await completed();
+    if(retry){res.json(retry);return;}
+    if (e instanceof ExcelRevisionStopped) throw httpError(409,e.code);
+    if (e?.code==="23505") throw httpError(409,"REVISION_FILE_ALREADY_APPLIED");
+    throw e;
+  }
 }));
 
 contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
@@ -350,6 +560,7 @@ contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriter
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const preview = imp.preview;
+  if (preview.kind === REVISION_DRAFT_KIND) throw httpError(409,"REVISION_USE_SEPARATE_APPROVAL");
   const now = new Date().toISOString();
   const unread: { id?: string; sheet: string; cell: string; resolution?: string | null; resolvedBy?: string; resolvedAt?: string }[] = preview.unread ?? [];
   const questions: { id?: string; sheet: string; cell: string; code: string; answer?: string | null; answerType?: string; choices?: string[]; answeredBy?: string; answeredAt?: string }[] = preview.questions ?? [];
@@ -410,6 +621,7 @@ contractImportRouter.post("/api/contracts/import/:id/price-review", ...productWr
       `UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}',
           COALESCE(preview->'priceReview', '{"state":"required"}'::jsonb))
         WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
+          AND preview->>'kind' IS DISTINCT FROM 'target-contract-revision'
           AND jsonb_array_length(COALESCE(preview->'priceAnomalies', '[]'::jsonb)) > 0
         RETURNING preview->'priceReview' AS review`, [id, owner])).rows[0];
     if (!imp) {
@@ -428,6 +640,7 @@ contractImportRouter.post("/api/contracts/import/:id/price-review", ...productWr
           CASE WHEN preview ? 'manualPriceFingerprint' THEN jsonb_build_object('fingerprint', preview->>'manualPriceFingerprint') ELSE '{}'::jsonb END)
         WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
           AND preview->'priceReview'->>'state' = 'required'
+          AND preview->>'kind' IS DISTINCT FROM 'target-contract-revision'
           AND jsonb_array_length(COALESCE(preview->'priceAnomalies', '[]'::jsonb)) > 0
         RETURNING jsonb_array_length(preview->'priceAnomalies') AS count`,
       [id, owner, JSON.stringify(decision)])).rows[0];
@@ -448,6 +661,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
+  if (imp.preview.kind === REVISION_DRAFT_KIND) throw httpError(409,"REVISION_USE_SEPARATE_APPROVAL");
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
   // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.

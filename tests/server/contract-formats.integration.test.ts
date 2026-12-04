@@ -113,8 +113,17 @@ test("S1-376 rixos-premium: 8 periods, 10 rooms, every combination price with it
   assertCellPrice(file, hotel, garden.periods[0]!, "C13"); // 1 Adl + 1 Chd
   assertCellPrice(file, hotel, garden.periods[1]!, "E9");
   assert.equal(Object.values(garden.periods[0]!.prices).find(p => p.cell === "C9")!.amount, 420);
-  // D = 1632 in the periods where the contract repeats it: it is read, never invented.
-  assertCellPrice(file, hotel, hotel.rooms[2]!.periods[0]!, "D30");
+  // The workbook merges C30:D30. D30 contains a cached formula but is not a displayed rate.
+  const archivedSheet = entries(readFileSync(join(DIR,file))).get("xl/worksheets/sheet1.xml")!.toString();
+  assert.match(archivedSheet, /<mergeCell ref="C30:D30"/);
+  assert.match(archivedSheet, /<c\b[^>]*\br="D30"/, "the original hidden formula remains in the source bytes");
+  assert.equal(sheetCell(file, hotel.sheet, "D30"), "");
+  assertCellPrice(file, hotel, hotel.rooms[2]!.periods[0]!, "C30");
+  const suite = hotel.rooms.find(r=>r.name==="LEGENDARY POOL SUITE GARDEN-VIEW")!;
+  assertCellPrice(file, hotel, suite.periods[0]!, "C45");
+  assert.equal(sheetCell(file, hotel.sheet, "D45"), "");
+  assert.ok(!Object.values(suite.periods[0]!.prices).some(p=>p.cell==="D45"));
+  assert.ok(sheetCell(file, hotel.sheet, "D5"), "the date boundary is visible and must be retained");
   assert.deepEqual(garden.periods.map(p => p.release_days), [7, 7, 7, 7, 10, 10, 10, 10]);
   assert.deepEqual(garden.periods.map(p => p.min_stay), [3, 3, 3, 3, 3, 3, 3, 3]);
   // B85 CLOSE-OUT on every period of the Royal Premium Suite.
@@ -427,7 +436,7 @@ test("S1-379b a number answer is a plain unsigned amount, never a negative or a 
 test("S1-376 the combination table preserves every parsed price and its workbook cell", () => {
   const cases: [string, number][] = [
     ["granada-okurcalar-s26-middle-east.xlsx", 333],
-    ["rixos-premium-belek-s26.xlsx", 736],
+    ["rixos-premium-belek-s26.xlsx", 528], // 208 covered cells were invisible cached formulas, not contract prices.
     ["rixos-sungate-s26.xlsx", 1792],
     ["sejour-xanadu-w2122-sample.xlsx", 343],
     ["serenity-queen-2026.xlsx", 434],

@@ -44,8 +44,12 @@ try {
       agents = { ...agents, items: [item] };
       return route.fulfill({ json: item });
     }
-    if (pathname === '/api/ai/agents') return route.fulfill({ status, json: agents });
-    if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
+    if (pathname === '/api/ai/agents') return route.fulfill({
+      status, json: agents, headers: { 'x-atlas-fixture': `${role}:${language ?? 'default'}` },
+    });
+    if (pathname === '/api/auth/session') return route.fulfill({
+      json: { authenticated: true, userId: 'atlas-header-operator-fixture', agencyId: null, role },
+    });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
     if (pathname === '/api/ai/assistant/ask') {
       const request = route.request().postDataJSON();
@@ -133,7 +137,17 @@ try {
       ['ru', 'Помощник владельца', 'Спросите об операциях BED4BOOK', 'Спросить'],
     ]) {
       language = code;
-      await page.goto(base + '/?page=ai-center');
+      // Distinguish the current signed-in capability response from any unfinished request on the previous page.
+      const [capabilities] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/api/ai/agents' &&
+          response.request().method() === 'GET' && response.headers()['x-atlas-fixture'] === `system_admin:${code}`),
+        gotoReady(page, base + '/?page=ai-center', { expect: 'app' }),
+      ]);
+      assert.equal(capabilities.status(), 200, `${code}: operator capabilities must load`);
+      const capability = await capabilities.json();
+      assert.equal(capability.configured, true, `${code}: fixture provider must be configured`);
+      assert.equal(capability.items.find(item => item.id === atlas.id)?.enabled, true, `${code}: fixture ATLAS must be enabled`);
+      await trigger.waitFor({ state: 'visible' });
       await trigger.click();
       assert.equal(await page.locator('html').getAttribute('lang'), code);
       assert.equal(await drawer.getByRole('textbox').getAttribute('placeholder'), placeholder);

@@ -46,6 +46,35 @@ export function entries(file:Buffer):Map<string,Buffer>{
  }
  if(!out.has("xl/workbook.xml"))throw Error("INVALID_XLSX");return out;
 }
+// XLSX stores only the top-left anchor as the visible value of a merged range. Some
+// workbooks retain old formulas in covered cells; those bytes are archived, not prices.
+function clearCoveredMergeCells(rows: Map<number,Map<number,string>>,xml:string) {
+ const ranges:{top:number;bottom:number;left:number;right:number}[]=[];
+ const column=(name:string)=>{let n=0;for(const c of name)n=n*26+c.charCodeAt(0)-64;return n;};
+ for(const found of xml.matchAll(/<mergeCell\b[^>]*\bref="\$?([A-Z]{1,3})\$?([1-9]\d{0,6}):\$?([A-Z]{1,3})\$?([1-9]\d{0,6})"[^>]*\/?>/g)){
+  const top=Number(found[2]),bottom=Number(found[4]),left=column(found[1]!),right=column(found[3]!);
+  if(top>bottom||bottom>1048576||left>right||right>16384)continue;
+  if(left!==right||top!==bottom)ranges.push({top,bottom,left,right});
+ }
+ if(!ranges.length)return;
+ ranges.sort((a,b)=>a.top-b.top);
+ let cursor=0, active:typeof ranges=[];
+ for(const yn of [...rows.keys()].sort((a,b)=>a-b)){
+  active=active.filter(r=>r.bottom>=yn);
+  while(cursor<ranges.length && ranges[cursor]!.top<=yn){
+   const r=ranges[cursor++]!;
+   if(r.bottom>=yn)active.push(r);
+  }
+  if(!active.length)continue;
+  const intervals=active.map(r=>[r.left+(yn===r.top?1:0),r.right] as const).filter(([a,b])=>a<=b).sort(([a],[b])=>a-b);
+  const cells=rows.get(yn)!, cols=[...cells.keys()].sort((a,b)=>a-b);
+  let i=0;
+  for(const col of cols){
+   while(i<intervals.length&&intervals[i]![1]<col)i++;
+   if(i<intervals.length&&intervals[i]![0]<=col)cells.delete(col);
+  }
+ }
+}
 export function parseSheets(file:Buffer):Sheet[]{
  const zip=entries(file),wb=zip.get("xl/workbook.xml")?.toString()??"",rels=zip.get("xl/_rels/workbook.xml.rels")?.toString()??"";
  const shared=[...(zip.get("xl/sharedStrings.xml")?.toString()??"").matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>texts(m[1]??""));
@@ -67,7 +96,9 @@ export function parseSheets(file:Buffer):Sheet[]{
     const v=attr(a,"t")==="s"?shared[Number(raw)]??"":attr(a,"t")==="inlineStr"?texts(body):raw;
     if(v.trim())cells.set(col,decode(v).trim());
    }rows.set(rn,cells);
-  }result.push({name,rows});
+  }
+  clearCoveredMergeCells(rows,xml);
+  result.push({name,rows});
  }return result;
 }
 const cell=(s:Sheet,r:number,c:number)=>s.rows.get(r)?.get(c)??"";

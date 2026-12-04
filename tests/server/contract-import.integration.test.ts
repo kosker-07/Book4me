@@ -34,7 +34,7 @@ function doublePriceWorkbook(firstDay = "2027-01-01", firstDouble = ""): Buffer 
   return workbookFromRows(rows);
 }
 
-function workbookFromRows(rows: string[][]): Buffer {
+function workbookFromRows(rows: string[][], merges: string[] = []): Buffer {
   const member = (path: string, value: string) => {
     const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
@@ -42,7 +42,7 @@ function workbookFromRows(rows: string[][]): Buffer {
     return Buffer.concat([header, name, body]);
   };
   const sheet = `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => value
-    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData></worksheet>`;
+    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData>${merges.length ? `<mergeCells>${merges.map(range=>`<mergeCell ref="${range}"/>`).join("")}</mergeCells>` : ""}</worksheet>`;
   return Buffer.concat([
     member("xl/workbook.xml", '<workbook><sheets><sheet name="Rates" r:id="rId1"/></sheets></workbook>'),
     member("xl/worksheets/sheet1.xml", sheet),
@@ -638,4 +638,178 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   const drift = await call("POST", path, w.t.masterA, source);
   assert.equal(drift.status, 409);
   assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
+  // PostgreSQL may store the restored amount with integer scale even though its money value is unchanged.
+  await pool.query("UPDATE inventory_daily SET price=1000 WHERE stay_date='2027-04-01'");
+  const sameRestoredPrice = await call("POST", path, w.t.masterA, data("1200"));
+  assert.equal(sameRestoredPrice.status, 200, JSON.stringify(sameRestoredPrice.body));
+  assert.equal(sameRestoredPrice.body.version, replacement.body.version, "equal amounts keep the earlier review version");
+  const revision = data("1200");
+  const revisionName = "Sezon revizyon 2027.xlsx";
+  const prepared = await fetch(base+`/api/admin/contracts/${id}/excel-revision-prepare`,{
+    method:"POST",headers:{authorization:"Bearer "+w.t.masterA,"content-type":"application/octet-stream",
+      "x-revision-version":replacement.body.version,
+      "x-file-name":encodeURIComponent(revisionName),
+      "x-revision-selection":JSON.stringify(replacement.body.differences.map((d:{rowId:string})=>d.rowId))},
+    body:new Uint8Array(revision),
+  });
+  const review = await prepared.json() as any;
+  assert.equal(prepared.status,201,JSON.stringify(review));
+  assert.equal(review.needsSecond,true);
+  assert.equal(review.applied,false);
+  const command={revisionId:review.revisionId,version:review.version,approve:true};
+  const legacy=await call("POST",`/api/contracts/import/${review.revisionId}/confirm`,w.t.masterA,terms);
+  assert.equal(legacy.status,409);
+  assert.equal(legacy.body.error,"REVISION_USE_SEPARATE_APPROVAL");
+  const preApprove=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(preApprove.status,409);
+  assert.equal(preApprove.body.error,"REVISION_PRICE_REVIEW_REQUIRED");
+  const second=await call("POST",`/api/admin/contracts/${id}/excel-revision-price-review`,w.t.masterA,command);
+  assert.equal(second.status,200,JSON.stringify(second.body));
+  assert.equal(second.body.applied,false);
+  // The restored fixture intentionally uses a different decimal scale for one night.
+  // Verify all three stored amounts with exact PostgreSQL numeric equality, not text equality.
+  const assertNightlyPrices = async (amount: string) => {
+    const checked = (await pool.query(`SELECT count(*)::int AS nights, bool_and(d.price = $2::numeric) AS exact
+      FROM inventory_daily d JOIN contract_rate_plans cp ON cp.rate_plan_id = d.rate_plan_id
+      WHERE cp.contract_id = $1`, [id, amount])).rows[0];
+    assert.deepEqual(checked, { nights: 3, exact: true }, "all three contract nights have the exact approved amount");
+  };
+  await assertNightlyPrices("1000.00");
+  const savedTerms=(await pool.query(`SELECT p.cancellation_policy FROM rate_plans p JOIN contract_rate_plans cp ON cp.rate_plan_id=p.id
+    WHERE cp.contract_id=$1`,[id])).rows[0].cancellation_policy;
+  await pool.query(`UPDATE rate_plans SET cancellation_policy=jsonb_set(cancellation_policy,'{freeUntilDays}',to_jsonb(CASE WHEN (cancellation_policy->>'freeUntilDays')::int=14 THEN 15 ELSE 14 END))
+    WHERE id IN (SELECT rate_plan_id FROM contract_rate_plans WHERE contract_id=$1)`,[id]);
+  const termsChanged=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(termsChanged.status,409);
+  assert.equal(termsChanged.body.error,"REVISION_PREVIEW_STALE");
+  await assertNightlyPrices("1000.00");
+  await pool.query(`UPDATE rate_plans SET cancellation_policy=$2::jsonb WHERE id IN
+    (SELECT rate_plan_id FROM contract_rate_plans WHERE contract_id=$1)`,[id,JSON.stringify(savedTerms)]);
+  const done=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(done.status,200,JSON.stringify(done.body));
+  assert.equal(done.body.updatedNights,3);
+  await assertNightlyPrices("1200.00");
+  const repeated=await call("POST",path,w.t.masterA,revision);
+  assert.equal(repeated.status,200,JSON.stringify(repeated.body));
+  assert.deepEqual(repeated.body.differences,[]);
+  const replay=await call("POST",`/api/admin/contracts/${id}/excel-revision-apply`,w.t.masterA,command);
+  assert.equal(replay.status,200);
+  assert.equal(replay.body.replayed,true);
+  assert.equal(replay.body.versionId,done.body.versionId);
+  assert.equal(replay.body.updatedNights,3);
+  const originalStored=await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[review.revisionId]);
+  assert.deepEqual(originalStored.rows[0].workbook,revision);
+  const archive = await fetch(base+`/api/contracts/import/${review.revisionId}/original`,{
+    headers:{authorization:"Bearer "+w.t.masterA},
+  });
+  assert.equal(archive.status,200);
+  assert.ok((archive.headers.get("content-disposition") ?? "").includes(`filename="${revisionName}"`));
+  assert.deepEqual(Buffer.from(await archive.arrayBuffer()),revision);
+  const history = await call("GET","/api/contracts/imports",w.t.masterA);
+  assert.equal(history.status,200);
+  const archivedRevision = history.body.items.find((item:{id:string})=>item.id===review.revisionId);
+  assert.equal(archivedRevision?.file_name,revisionName);
+  assert.equal(archivedRevision?.has_original,true);
+});
+
+test("S1-448 approved price revision changes new searches while existing booking and a failed archive stay unchanged", { skip }, async () => {
+  const { compareContractRevision } = await import("../../server/contract-import/revision-diff");
+  const { identifyRevisionChange, revisionPreviewVersion, revisionSelectionVersion } = await import("../../server/contract-import/revision-approval");
+  const { commitApprovedExcelPrices } = await import("../../server/contract-import/revision-transaction");
+  const { withTransaction } = await import("../../server/db");
+  const { audit } = await import("../../server/http");
+  const day = (offset: number) => new Date(Date.now() + (30 + offset) * 86_400_000).toISOString().slice(0,10);
+  const start=day(0), end=day(1), hotel="Revision Write Scope Test", room="STANDARD ROOM", board="All Inclusive";
+  const bytes = workbookFromRows([["HOTEL NAME",hotel],["CURRENCY","EUR"],["REGION","ANTALYA"],["CONCEPT",board],
+    ["",start,end],[room,"","","Max 2 Adults"],["ALLOTMENT","5"],["DOUBLE","1000"]]);
+  const pre=await call("POST","/api/contracts/import/preview",w.t.masterA,bytes);
+  assert.equal(pre.status,201,JSON.stringify(pre.body));
+  const saved=await call("POST",`/api/contracts/import/${pre.body.importId}/confirm`,w.t.masterA,terms);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const { hotelId, contractId } = saved.body.hotels[0];
+  await pool.query("UPDATE hotels SET status='active' WHERE id=$1",[hotelId]);
+  await pool.query("UPDATE agencies SET platform_fee_percent=0 WHERE id=$1",[w.dmcA]);
+  const plan=(await pool.query("SELECT rate_plan_id AS id FROM contract_rate_plans WHERE contract_id=$1",[contractId])).rows[0];
+  const publication=await call("POST","/api/admin/publications",w.t.admin,{ratePlanId:plan.id,agencyId:w.subA,markupType:"percent",markupValue:1});
+  assert.equal(publication.status,201,JSON.stringify(publication.body));
+  const guest = {adults:2,children:0,childAges:[]};
+  const search=async()=>{
+    const r=await call("POST","/api/agency/searches",w.t.subA,{...guest,rooms:1,roomOccupancies:[guest],
+      checkIn:start,checkOut:end,nationalities:["TR"]});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    const offer=r.body.results.find((x:any)=>x.hotel.id===hotelId&&x.room.name===room);
+    assert.ok(offer);
+    return offer;
+  };
+  const original=await search();
+  assert.equal(original.total,"1010.00");
+  const booked=await fetch(base+"/api/agency/bookings",{method:"POST",headers:{authorization:"Bearer "+w.t.subA,
+    "content-type":"application/json","Idempotency-Key":randomUUID()},body:JSON.stringify({
+      quoteId:original.quoteId,guest:{firstName:"Test",lastName:"Guest",...guest,email:"guest@test.local",phone:"+905551112233",nationality:"TR"},
+      otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}],
+      operationNote:"Excel revision regression fixture"
+    })});
+  const booking=await booked.json() as any;
+  assert.equal(booked.status,201,JSON.stringify(booking));
+  const readBooking=async()=>(await pool.query("SELECT to_jsonb(b) AS snapshot FROM booking_nights b WHERE booking_id=$1 ORDER BY stay_date",[booking.id])).rows;
+  const frozen=await readBooking();
+  assert.ok(frozen.length);
+  const oldRate={room,board,from:start,to:end,combination:"DOUBLE",amount:"1000.00",currency:"EUR",source:{sheet:"Rates",cell:"B8"}};
+  const newRate={...oldRate,amount:"1200.00",source:{sheet:"Revised",cell:"D8"}};
+  const snapshot={contractId,workbookHash:"fixture-workbook",differences:compareContractRevision([oldRate],[newRate]),unresolvedCount:0};
+  const ids=snapshot.differences.map(identifyRevisionChange);
+  const approval={approve:true,contractId,previewVersion:revisionPreviewVersion(snapshot),selectedRowIds:ids};
+  const actor=(await pool.query("SELECT id FROM users WHERE agency_id=$1 AND role='master_agency' LIMIT 1",[w.dmcA])).rows[0].id;
+  const scope={contractId,ownerAgencyId:w.dmcA,actorId:actor};
+  const deps=(archiveFails:boolean)=>({
+    transaction: withTransaction,
+    loadAuthorizedSnapshot:async(tx:import("pg").PoolClient)=>{
+      const {rows:inventory}=await tx.query(`SELECT $1::text AS "contractId", d.rate_plan_id AS "ratePlanId",
+        $2::text AS room, $3::text AS board, 'EUR' AS currency, d.stay_date::text AS date,
+        d.price::text AS price, d.occupancy_prices AS occupancy FROM inventory_daily d WHERE rate_plan_id=$4`,
+        [contractId,room,board,plan.id]);
+      return {snapshot,inventory,effectiveFrom:start,separatelyApprovedVersion:revisionSelectionVersion(snapshot,ids)};
+    },
+    archiveAndAudit:async(tx:import("pg").PoolClient, data:{changes:readonly {before:unknown;after:unknown}[]})=>{
+      if(archiveFails) throw Error("fixture archive failed");
+      const versionId=randomUUID();
+      await audit(tx,actor,w.dmcA,"contract.revision.test","hotel_contract",contractId,{ targetAgencyId:w.dmcA,
+        after:{versionId,changes:data.changes} });
+      return {versionId};
+    },
+  });
+  await assert.rejects(commitApprovedExcelPrices(deps(true),scope,approval),/fixture archive failed/);
+  assert.equal((await search()).total,"1010.00", "an archival error rolls back all nightly writes");
+  assert.deepEqual(await readBooking(),frozen);
+  assert.equal((await commitApprovedExcelPrices(deps(false),scope,approval)).updatedNights,2);
+  assert.equal((await search()).total,"1212.00", "only new searches see the approved amount");
+  assert.deepEqual(await readBooking(),frozen, "the existing booking retains its exact night and conditions snapshot");
+});
+
+test("S1-432 historical merged cache is revalidated from original Excel without silently changing inventory", { skip }, async () => {
+  const bytes=workbookFromRows([["HOTEL NAME","Historical Merge Test"],["CURRENCY","EUR"],["REGION","ANTALYA"],["CONCEPT","All Inclusive"],
+    ["","2027-04-01","2027-04-03"],["STANDARD ROOM","","","Max 2 Adults"],["ALLOTMENT","5"],["DOUBLE","1000","70"]],["B8:C8"]);
+  const pre=await call("POST","/api/contracts/import/preview",w.t.masterA,bytes);
+  assert.equal(pre.status,201,JSON.stringify(pre.body));
+  const saved=await call("POST",`/api/contracts/import/${pre.body.importId}/confirm`,w.t.masterA,terms);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const old=(await pool.query("SELECT preview FROM contract_imports WHERE id=$1",[pre.body.importId])).rows[0].preview;
+  const prices=old.plans[0].rooms[0].priceCells;
+  assert.equal(prices.length,1);
+  // Fixture: legacy readers kept the shadow cached value in an already-approved preview.
+  prices.push({...prices[0],amount:"70.00",source:{sheet:"Rates",cell:"C8"}});
+  await pool.query("UPDATE contract_imports SET preview=$2::jsonb WHERE id=$1",[pre.body.importId,JSON.stringify(old)]);
+  const path=`/api/admin/contracts/${saved.body.hotels[0].contractId}/excel-revision-preview`;
+  const same=await call("POST",path,w.t.masterA,bytes);
+  assert.equal(same.status,200,JSON.stringify(same.body));
+  assert.deepEqual(same.body.differences,[]);
+  assert.deepEqual((await pool.query("SELECT DISTINCT price::text FROM inventory_daily")).rows,[{price:"1000.00"}]);
+  const archive=(await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[pre.body.importId])).rows[0].workbook;
+  assert.deepEqual(archive,bytes,"revalidation does not change the archived workbook");
+  await pool.query("UPDATE inventory_daily SET price=70, occupancy_prices=jsonb_set(occupancy_prices,'{dbl}','70') WHERE stay_date='2027-04-01'");
+  const unsafe=await call("POST",path,w.t.masterA,bytes);
+  assert.equal(unsafe.status,409);
+  assert.equal(unsafe.body.error,"REVISION_LIVE_PRICE_DRIFT");
+  const liveAmount = (await pool.query("SELECT price FROM inventory_daily WHERE stay_date='2027-04-01'")).rows[0].price;
+  assert.equal(Number(liveAmount),70,"the blocked preview must not rewrite the real mismatched amount");
 });
