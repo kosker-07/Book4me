@@ -458,3 +458,13 @@ test("S1-378 other room types retain the explicit Excel combination, never an in
       assert.equal(priceForOccupancy(room.occupancy[0], adults, [...ages]), expected, `${item.room}: ${adults}/${ages}`);
   }
 });
+
+test("S1-378 Sejour's exact two-adult source row wins over the generic room amount", () => {
+  const contract = read("sejour-xanadu-w2122-sample.xlsx");
+  const h = contractToGrid(contract).hotels[0]!;
+  const family = planHotel(h).rooms.find(r => r.name === "MAINBULDING FAMILY ROOM (1 BATHROOM)")!;
+  assert.ok(family.priceCells?.some(p => p.source.cell === "C69" && p.amount === "300.00"), "the generic value is still visible with its own source");
+  assert.ok(family.priceCells?.some(p => p.source.cell === "C70" && p.amount === "600.00"), "the exact adult row is still visible with its own source");
+  assert.equal(priceForOccupancy(family.occupancy[0], 2, []), 600);
+  assert.equal(family.prices[0], "600.00", "nightly base agrees with the exact adult row");
+});

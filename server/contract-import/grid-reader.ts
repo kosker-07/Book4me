@@ -823,7 +823,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
         const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
         if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
         const pendingDoublePrices: NonNullable<GridRoom["pendingDoublePrices"]> = [];
-        const periods = priced.flatMap((p) => {
+        const periods = priced.flatMap<GridPeriod>((p) => {
           const words: Record<string, number> = {};
           let explicitlyLargerUnit = false;
           const unitCaps: { max: number; amount: number }[] = [];
@@ -859,7 +859,8 @@ export function contractToGrid(file: ContractFile): GridPreview {
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
             prices: words,
           };
-          if (dbl !== undefined && !onlyUnit) return [{ ...period, prices: { ...words, dbl } }];
+          // An explicit two-adult row outranks a generic ROOM/base amount.
+          if (dbl !== undefined && !onlyUnit) return [{ ...period, prices: { ...words, dbl: words.dbl ?? words.pax2 ?? dbl } }];
           // An explicitly priced larger unit still needs an inventory amount; the amount is not a sellable DBL key.
           if (unitRate !== undefined || explicitlyLargerUnit)
             return [{ ...period, exactOccupancyOnly: true, prices: unitRate === undefined ? words : { ...words, dbl: unitRate } }];

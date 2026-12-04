@@ -80,7 +80,7 @@ export function planHotel(h: GridHotel, doubleAnswers: ReadonlyMap<string, numbe
       const allotment = Number.isInteger(p.allotment) && p.allotment >= 0 ? p.allotment : 0;
       const minStay = Number.isInteger(p.min_stay) && p.min_stay! >= 1 && p.min_stay! <= 60 ? p.min_stay : null;
       const release = Number.isInteger(p.release_days) && p.release_days! >= 0 && p.release_days! <= 365 ? p.release_days : null;
-      const occupancy = { ...p.prices };
+      const occupancy: Record<string, number> = { ...p.prices };
       if (p.exactOccupancyOnly) delete occupancy.dbl; // the inventory base is not an offered guest combination
       occupancyPrices.push(occupancy);
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
