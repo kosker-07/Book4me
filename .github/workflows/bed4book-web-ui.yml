@@ -183,6 +183,8 @@ jobs:
         run: node tests/e2e/search-tabs.e2e.mjs
       - name: Search filter panel E2E (#730)
         run: node tests/e2e/search-filters.e2e.mjs
+      - name: Preview fix 6 regression
+        run: node tests/e2e/preview-fix-6.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: "Login second step and 2FA enrolment E2E (#891, trial of mandatory 2FA)"
