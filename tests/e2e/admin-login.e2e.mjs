@@ -174,7 +174,16 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
+  const confirmation = page.waitForResponse(r => r.request().method() === "POST" && /\/api\/contracts\/import\/[^/]+\/confirm$/.test(new URL(r.url()).pathname));
   await page.getByTestId("import-confirm").click();
+  const first = await confirmation;
+  if (first.status() === 409) {
+    assert.equal((await first.json()).error, "CONTRACT_PRICE_REVIEW_REQUIRED", "only the explicit price gate may interrupt normal confirmation");
+    assert.equal(await page.getByTestId("import-result").isVisible(), false, "ordinary approval did not store the flagged import");
+    const second = page.getByTestId("import-price-review-approve");
+    await second.waitFor({ state: "visible" });
+    await second.click();
+  } else assert.equal(first.status(), 200, "ordinary approval works when no anomaly is flagged");
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
   assert.equal(await toastText(page), "");

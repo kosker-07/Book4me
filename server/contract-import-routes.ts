@@ -226,7 +226,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
     return imported.id;
   });
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
-    unread, questions, capacityMissing, priceAnomalies, open: { unread: unread.length, questions: questions.length } });
+    priceAnomalies,
+    unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
 
 contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
@@ -314,16 +315,21 @@ contractImportRouter.post("/api/contracts/import/:id/price-review", ...productWr
   const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req);
   if (req.body?.approve !== true) throw httpError(400, "PRICE_REVIEW_APPROVAL_REQUIRED");
   const review = await withTransaction(async client => {
-    const imp = (await client.query(
-      "SELECT status, preview->'priceReview' AS review, preview->'priceAnomalies' AS anomalies FROM contract_imports WHERE id = $1 AND owner_agency_id = $2 FOR UPDATE",
-      [id, owner])).rows[0];
-    if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
-    if (imp.status !== "preview" || imp.review?.state !== "required" || !imp.anomalies?.length)
-      throw httpError(409, "PRICE_REVIEW_NOT_REQUESTED");
     const decision = { state: "approved", approvedBy: req.auth!.sub, approvedAt: new Date().toISOString() };
-    await client.query("UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}', $2::jsonb) WHERE id = $1", [id, JSON.stringify(decision)]);
+    const changed = (await client.query(
+      `UPDATE contract_imports SET preview = jsonb_set(preview, '{priceReview}', $3::jsonb)
+        WHERE id = $1 AND owner_agency_id = $2 AND status = 'preview'
+          AND preview->'priceReview'->>'state' = 'required'
+          AND jsonb_array_length(COALESCE(preview->'priceAnomalies', '[]'::jsonb)) > 0
+        RETURNING jsonb_array_length(preview->'priceAnomalies') AS count`,
+      [id, owner, JSON.stringify(decision)])).rows[0];
+    if (!changed) {
+      const scoped = await client.query("SELECT id FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner]);
+      if (!scoped.rowCount) throw httpError(404, "IMPORT_NOT_FOUND");
+      throw httpError(409, "PRICE_REVIEW_NOT_REQUESTED");
+    }
     await audit(client, req.auth!.sub, owner, "contract_import.price_review_approved", "contract_import", id,
-      { targetAgencyId: owner, after: { ...decision, count: imp.anomalies.length } });
+      { targetAgencyId: owner, after: { ...decision, count: changed.count } });
     return decision;
   });
   res.json({ priceReview: review });
