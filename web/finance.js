@@ -1,6 +1,6 @@
 import { t as tt } from './i18n.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
-export async function finance({view,api,session,message,errText}) {
+export async function finance({view,api,session,message,errText,bed4bookDateRange}) {
   const root=view();root.replaceChildren();
   const make=(tag,text,parent=root)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e};
   const operator=['system_admin','back_office'].includes(session.user?.role);
@@ -15,8 +15,11 @@ export async function finance({view,api,session,message,errText}) {
       for(const a of items)if(a.type==='master')option(a.id,a.name);
     }catch(e){message(errText(e))}
   }
-  const from=make('input',undefined,filters);from.type='date';from.setAttribute('aria-label',tt('fin.from'));
-  const to=make('input',undefined,filters);to.type='date';to.setAttribute('aria-label',tt('fin.to'));
+  const dateLabel=make('label',undefined,filters);
+  const rangeInput=make('input',undefined,dateLabel);rangeInput.type='text';rangeInput.setAttribute('aria-label',tt('fin.dateRange'));
+  bed4bookDateRange(rangeInput,{historical:true});
+  const clear=make('button',tt('fin.clearDates'),filters);clear.type='button';clear.className='ghost';
+  clear.onclick=()=>{rangeInput.value='';delete rangeInput.dataset.checkin;delete rangeInput.dataset.checkout;};
   const submit=make('button',tt('fin.filter'),filters);submit.type='submit';submit.className='primary';
   const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense'].includes(value)?tt('fin.code.'+value):value;
   const balanceSection=make('section');balanceSection.className='card';
@@ -41,7 +44,7 @@ export async function finance({view,api,session,message,errText}) {
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
     make('h2',tt('fin.balances'),balanceSection);make('h2',tt('fin.ledgerEntries'),ledgerSection);
     const q='book='+encodeURIComponent(book.value);
-    const range=(from.value?'&from='+encodeURIComponent(from.value):'')+(to.value?'&to='+encodeURIComponent(to.value):'');
+    const range=(rangeInput.dataset.checkin?'&from='+encodeURIComponent(rangeInput.dataset.checkin):'')+(rangeInput.dataset.checkout?'&to='+encodeURIComponent(rangeInput.dataset.checkout):'');
     try {
       const [balances,ledger]=await Promise.all([
         api('/api/finance/balances?'+q),api('/api/finance/ledger?'+q+range)
