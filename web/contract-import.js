@@ -354,7 +354,7 @@ export function contractRevisionPanel(contractId, contractName){
         };
         prepared.onclick=act(async()=>{
           const pending=await call('prepare',payloadFile,{'Content-Type':'application/octet-stream','X-Revision-Version':data.version,
-            'X-Revision-Selection':JSON.stringify(chosen())});
+            'X-Revision-Selection':JSON.stringify(chosen()),'X-File-Name':encodeURIComponent(payloadFile.name)});
           if(typeof pending?.revisionId!=='string'||!pending.revisionId||!(/^[0-9a-f]{64}$/).test(pending.version)||
              typeof pending.needsSecond!=='boolean'||pending.applied!==false)throw Error(t('ci.revisionFailed'));
           session=pending;

@@ -55,6 +55,7 @@ for (const lang of supportedLanguages) {
         };
         if (action === "prepare") {
           assert.equal(request.headers["X-Revision-Version"], version);
+          assert.equal(request.headers["X-File-Name"], encodeURIComponent("Revizyon Şubat.xlsx"));
           assert.deepEqual(JSON.parse(request.headers["X-Revision-Selection"]), ["b".repeat(64)]);
         }
         if (action === "price-review" || action === "apply") {
@@ -65,7 +66,7 @@ for (const lang of supportedLanguages) {
       });
       const panel = contractRevisionPanel(contractId, "Hotel");
       const file = control(panel, "file");
-      file.files = [{ name: "fixture.xlsx" }];
+      file.files = [{ name: "Revizyon Şubat.xlsx" }];
       file.onchange();
       await find(panel, element => element.tag === "form").onsubmit({ preventDefault() {} });
       const row = control(panel, "select-row");

@@ -640,9 +640,11 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   assert.equal(drift.body.error, "REVISION_LIVE_PRICE_DRIFT");
   await pool.query("UPDATE inventory_daily SET price=1000 WHERE stay_date='2027-04-01'");
   const revision = data("1200");
+  const revisionName = "Sezon revizyon 2027.xlsx";
   const prepared = await fetch(base+`/api/admin/contracts/${id}/excel-revision-prepare`,{
     method:"POST",headers:{authorization:"Bearer "+w.t.masterA,"content-type":"application/octet-stream",
       "x-revision-version":replacement.body.version,
+      "x-file-name":encodeURIComponent(revisionName),
       "x-revision-selection":JSON.stringify(replacement.body.differences.map((d:{rowId:string})=>d.rowId))},
     body:new Uint8Array(revision),
   });
@@ -684,6 +686,17 @@ test("S1-432 authorized existing-contract Excel preview is exact, read-only, sco
   assert.equal(replay.body.updatedNights,3);
   const originalStored=await pool.query("SELECT workbook FROM contract_import_originals WHERE import_id=$1",[review.revisionId]);
   assert.deepEqual(originalStored.rows[0].workbook,revision);
+  const archive = await fetch(base+`/api/contracts/import/${review.revisionId}/original`,{
+    headers:{authorization:"Bearer "+w.t.masterA},
+  });
+  assert.equal(archive.status,200);
+  assert.ok((archive.headers.get("content-disposition") ?? "").includes(`filename="${revisionName}"`));
+  assert.deepEqual(Buffer.from(await archive.arrayBuffer()),revision);
+  const history = await call("GET","/api/contracts/imports",w.t.masterA);
+  assert.equal(history.status,200);
+  const archivedRevision = history.body.items.find((item:{id:string})=>item.id===review.revisionId);
+  assert.equal(archivedRevision?.file_name,revisionName);
+  assert.equal(archivedRevision?.has_original,true);
 });
 
 test("S1-448 approved price revision changes new searches while existing booking and a failed archive stay unchanged", { skip }, async () => {

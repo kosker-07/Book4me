@@ -404,6 +404,12 @@ const authorizeRevision = async (db: { query: import("pg").PoolClient["query"] }
 contractImportRouter.post("/api/admin/contracts/:id/excel-revision-prepare", ...productWriters, raw, h(async (req, res) => {
   const id = uuidParam(req), version = req.get("x-revision-version") ?? "";
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  let uploadedName = "";
+  try { uploadedName = decodeURIComponent(req.get("x-file-name") ?? ""); } catch { /* keep the safe fallback */ }
+  const cleanName = uploadedName.replace(/[\/\\\x00-\x1f\x7f]/g, "_").trim();
+  const fileName = /\.xlsx$/i.test(cleanName)
+    ? Array.from(cleanName.slice(0,-5)).slice(0,195).join("") + cleanName.slice(-5)
+    : "excel-revision.xlsx";
   let rowIds: unknown;
   try { rowIds = JSON.parse(req.get("x-revision-selection") ?? "null"); } catch { rowIds = null; }
   if (!revisionHash.test(version) || !Array.isArray(rowIds) || !rowIds.length || rowIds.length > 64 ||
@@ -424,8 +430,8 @@ contractImportRouter.post("/api/admin/contracts/:id/excel-revision-prepare", ...
     if(!projected.ok)throw httpError(409,projected.error);
     const metadata = { kind:REVISION_DRAFT_KIND, targetContractId:id, version, selectedRowIds, proof, needsSecond };
     const row = (await client.query(`INSERT INTO contract_imports(owner_agency_id,uploaded_by,file_name,file_sha256,preview)
-      VALUES($1,$2,'excel-revision.xlsx',$3,$4::jsonb) RETURNING id`,
-      [scope.ownerAgencyId,scope.actorId,read.snapshot.workbookHash,JSON.stringify(metadata)])).rows[0];
+      VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id`,
+      [scope.ownerAgencyId,scope.actorId,fileName,read.snapshot.workbookHash,JSON.stringify(metadata)])).rows[0];
     await client.query("INSERT INTO contract_import_originals(import_id,workbook) VALUES($1,$2)",[row.id,file]);
     await audit(client,scope.actorId,scope.ownerAgencyId,"contract.revision.prepared","hotel_contract",id,
       {targetAgencyId:scope.ownerAgencyId,after:{revisionId:row.id, version, selectedRowIds, needsSecond}});
