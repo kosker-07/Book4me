@@ -89,6 +89,8 @@ try {
     const price = locale === "tr-TR" ? "1.190,70 EUR" : "1,190.70 EUR";
     const page = await open({offers:today().slice(0,1).map(o=>({...o,total:"1190.70",payment:{currency:"EUR",total:"1190.70"}})),locale,requests:[]});
     await expect(page.getByTestId("result-card").first()).toContainText(price);
+    await page.getByTestId("result-detail").first().click();
+    await expect(page.getByText((locale==="tr-TR"?"Toplam: ":"Total: ")+price,{exact:true})).toBeVisible();
     await page.getByTestId("book-button").first().click();
     await expect(page.getByText((locale==="tr-TR"?"Toplam: ":"Total: ")+price,{exact:true}).first()).toBeVisible();
     await gotoReady(page, origin + "/?page=bookings");
