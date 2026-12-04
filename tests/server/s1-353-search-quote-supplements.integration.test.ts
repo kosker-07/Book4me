@@ -87,7 +87,7 @@ beforeEach(async () => {
   await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',10)", [w.sub, hotel, plan]);
 });
 
-describe("S1-353: Search applies compulsory event supplements to price chain", { skip }, () => {
+describe("S1-353: Search applies compulsory event supplements to price chain", () => {
   test("compulsory gala dinner on 2030-12-31 adds per-person price for adults and children", async () => {
     // Create compulsory supplement for 2030-12-31
     await pool.query(
@@ -224,7 +224,7 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
   });
 });
 
-describe("S1-353: Quote signing includes supplement-inflated total", { skip }, () => {
+describe("S1-353: Quote signing includes supplement-inflated total", () => {
   test("quote totalMinor includes compulsory supplements", async () => {
     await pool.query(
       `INSERT INTO event_supplements(hotel_id, name, event_date, is_compulsory, adult_price, child_prices, board_basis)
@@ -249,7 +249,7 @@ describe("S1-353: Quote signing includes supplement-inflated total", { skip }, (
   });
 });
 
-describe("S1-353: Flex days pricing also applies supplements", { skip }, () => {
+describe("S1-353: Flex days pricing also applies supplements", () => {
   test("flexed dates include supplements for those dates", async () => {
     // Create supplement on 2030-12-31
     await pool.query(
