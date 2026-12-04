@@ -65,3 +65,41 @@ test("S1.41 overlap in unordered child and infant age bands requires manual reco
   assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,{occupancy:occ}),night(next,{occupancy:occ})]),
     {ok:false,error:"REVISION_UNSUPPORTED_RATE"});
 });
+
+test("S1.41 a per-person double updates both dependent prices only with an exact, exclusive Excel source",()=>{
+  const pp={...row,combination:"PER PERSON IN DBL",amount:"500.00"}, after={...pp,amount:"550.50"};
+  const c={rowId:"per-person",before:pp,after};
+  const occ={pp_dbl:500,dbl:1000,sgl:700}, common={occupancy:occ,sourceRates:[pp,{...row,combination:"SINGLE",amount:"700.00"}]};
+  const result=prepareRevisionNightlyPrices("contract",start,[c],[night(start,common),night(next,common)]);
+  assert.equal(result.ok,true);
+  if(result.ok)for(const d of result.updates){
+    assert.equal(d.nextPrice,"1101.00");assert.deepEqual(d.nextOccupancy,{pp_dbl:550.5,dbl:1101,sgl:700});
+  }
+  const independent={...common,sourceRates:[pp,row]};
+  const isolated=prepareRevisionNightlyPrices("contract",start,[c],[night(start,independent),night(next,independent)]);
+  assert.equal(isolated.ok,true);
+  if(isolated.ok)assert.deepEqual(isolated.updates.map(d=>[d.nextPrice,d.nextOccupancy.pp_dbl,d.nextOccupancy.dbl]),
+    [["1000.00",550.5,1000],["1000.00",550.5,1000]]);
+  assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,common),
+    night(next,{...common,sourceRates:[pp,{...row,amount:"999.00"}]})]),{ok:false,error:"REVISION_UNSUPPORTED_RATE"});
+});
+test("S1.41 fixed whole-unit prices update only their proven unit and adult keys",()=>{
+  const r={...row,combination:"UNIT (4 PAX)",amount:"1000.00"}, c={rowId:"unit",before:r,after:{...r,amount:"1125.00"}};
+  const smaller={...row,combination:"3 ADL",amount:"800.00"};
+  const common={occupancy:{unit4:1000,pax4:1000,pax3:800},sourceRates:[r,smaller]};
+  const out=prepareRevisionNightlyPrices("contract",start,[c],[night(start,common),night(next,common)]);
+  assert.equal(out.ok,true);if(out.ok)assert.deepEqual(out.updates.map(n=>n.nextOccupancy),[{unit4:1125,pax4:1125,pax3:800},{unit4:1125,pax4:1125,pax3:800}]);
+  const competitor={...row,combination:"4 ADL",amount:"1000.00"};
+  assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,common),night(next,{...common,sourceRates:[r,competitor]})]),{ok:false,error:"REVISION_UNSUPPORTED_RATE"});
+});
+test("S1.41 capped units preserve the number of supported occupancies without multiplying a whole-unit price",()=>{
+  const r={...row,combination:"UNIT (UP TO 3 PAX)",amount:"1000.00"}, c={rowId:"cap",before:r,after:{...r,amount:"1100.50"}};
+  const common={occupancy:{unit_up_to_3_pax:1000,pax1:1000,pax2:1000,pax3:1000,dbl:1000},sourceRates:[r]};
+  const out=prepareRevisionNightlyPrices("contract",start,[c],[night(start,common),night(next,common)]);
+  assert.equal(out.ok,true);
+  if(out.ok)for(const n of out.updates){
+    assert.equal(n.nextPrice,"1100.50");
+    assert.deepEqual(n.nextOccupancy,{unit_up_to_3_pax:1100.5,pax1:1100.5,pax2:1100.5,pax3:1100.5,dbl:1100.5});
+    assert.equal(priceForOccupancy(n.nextOccupancy,4,[]),null);
+  }
+});

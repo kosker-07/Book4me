@@ -322,6 +322,7 @@ async function readRevisionComparison(db: { query: import("pg").PoolClient["quer
   const inventory = ratePlans.flatMap(rate => [...(byPlan.get(rate.id)?.values() ?? [])].map(n => ({
     contractId: target.id, ratePlanId: rate.id, room: rate.name, board: rate.board_name, currency: String(rate.currency).trim(),
     date: n.day, price: n.amount, occupancy: n.occupancy,
+    sourceRates:(byRoom.get(key(rate.name))?.priceCells??[]).map(cell=>({...cell,room:rate.name,board:rate.board_name,combination:cell.combination.label})),
   })));
   const snapshot = { contractId: target.id, workbookHash: createHash("sha256").update(file).digest("hex"), differences,
     unresolvedCount: unread.length + questions.length + grid.warnings.length + next.errors.length + capacities.length };

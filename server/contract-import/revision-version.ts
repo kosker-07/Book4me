@@ -12,6 +12,7 @@ export function projectApprovedRevision(previous: HotelPlan, changes: readonly R
   const inventory=next.rooms.flatMap(room=>room.dates.map((date,i)=>({
     contractId,ratePlanId:room.name,room:room.name,board:next.concept,currency:next.currency,date,
     price:room.prices[i]!,occupancy:room.occupancy[i]??null,
+    sourceRates:(room.priceCells??[]).map(cell=>({...cell,room:room.name,board:next.concept,combination:cell.combination.label})),
   })));
   const planned=prepareRevisionNightlyPrices(contractId,"0001-01-01",changes,inventory);
   if(!planned.ok)throw new ExcelRevisionStopped(planned.error);
