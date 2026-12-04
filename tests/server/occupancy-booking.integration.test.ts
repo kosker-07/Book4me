@@ -183,7 +183,8 @@ test("S1-448 Excel approved same-contract revision does not sell an omitted nigh
   const original = await readSnapshot();
   assert.equal(original.length, 3);
   const removedUnsold = "2027-03-12", removedBooked = "2027-03-07";
-  assert.equal((await search(w.t.sub!, adults, "2027-03-11", "2027-03-14")).length, 1, "baseline: the unsold night is offered");
+  const [oldQuote] = await search(w.t.sub!, adults, "2027-03-11", "2027-03-14");
+  assert.ok(oldQuote, "baseline: the unsold night is offered");
   // Fixture only: model an explicitly approved replacement for the SAME import/contract.
   // A fresh file/hash is a separate contract and must never implicitly expire another contract.
   const stored = (await pool.query("SELECT preview FROM contract_imports WHERE id=$1", [w.importId])).rows[0].preview;
@@ -202,4 +203,12 @@ test("S1-448 Excel approved same-contract revision does not sell an omitted nigh
   assert.equal(confirmation.body.hotels[0].contractId, w.contract, "the approved revision targets the same contract");
   assert.deepEqual(await readSnapshot(), original, "the booked nights, price and status are unchanged");
   assert.deepEqual(await search(w.t.sub!, adults, "2027-03-11", "2027-03-14"), [], "the removed unsold night must not remain for sale");
+  assert.deepEqual(await search(w.t.sub!, adults), [], "the removed booked night must not be offered to others");
+  const retired = (await pool.query(`SELECT p.import_meta->'revisionClosedDates' AS closed
+    FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id=p.id JOIN rooms r ON r.id=p.room_id
+    WHERE c.contract_id=$1 AND r.name='STANDARD ROOM LAND VIEW'`, [w.contract])).rows[0].closed;
+  assert.deepEqual(retired, { [removedUnsold]: true, [removedBooked]: true });
+  const stale = await bookCrystalRoom(w.t.sub!, oldQuote.quoteId, 2);
+  assert.equal(stale.status, 409, "an old quote still cannot book the removed night");
+  assert.deepEqual(await readSnapshot(), original);
 });

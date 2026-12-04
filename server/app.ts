@@ -296,6 +296,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
+            AND NOT (COALESCE(rp.import_meta->'revisionClosedDates', '{}'::jsonb) ? d.stay_date::text)
             -- A stopped night is not offerable, exactly like a night with no allotment. hotel_stop_sales never
             -- touches inventory_daily, so removing a stop-sale restores the previous state unchanged.
             AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
@@ -853,11 +854,16 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   const digits = sale.minorUnits;
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
+  // Serialize a sale against an approved revision of this same rate plan. The subsequent
+  // nightly UPDATE then sees the current revision close markers, even for an older quote.
+  await client.query("SELECT id FROM rate_plans WHERE id = $1 FOR SHARE", [ratePlanId]);
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
+          AND NOT EXISTS (SELECT 1 FROM rate_plans rp WHERE rp.id = inventory_daily.rate_plan_id
+                          AND COALESCE(rp.import_meta->'revisionClosedDates', '{}'::jsonb) ? ($2::date)::text)
           -- Same refusal as no allotment: a night stopped after the search must not be sold.
           AND NOT EXISTS (SELECT 1 FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
                            JOIN hotel_stop_sales ss ON ss.hotel_id = r.hotel_id AND (ss.room_id IS NULL OR ss.room_id = r.id)

@@ -46,7 +46,15 @@ try {
       await page.getByTestId("import-preview-btn").click();
       const response = await responsePromise;
       assert.equal(response.status(), 201, `${file}: real server accepted the workbook for preview`);
-      const data = await response.json();
+      // Read the stored, authentic preview via the same authenticated HTTP session. Chromium's
+      // inspector may discard the large upload response body before Playwright can retrieve it.
+      const previewRoot = page.getByTestId("import-preview-result");
+      await previewRoot.locator('table[data-testid="import-preview"]').waitFor();
+      const importId = await previewRoot.getAttribute("data-import-id");
+      assert.match(importId ?? "", /^[0-9a-f-]{36}$/i, `${file}: server preview ID attached to real UI`);
+      const preview = await page.request.get(new URL("/api/contracts/import/" + importId, base).href);
+      assert.equal(preview.status(), 200, `${file}: stored preview is readable in the authenticated session`);
+      const data = await preview.json();
       const expected = data.hotels.flatMap(h => h.rooms.flatMap(room => (room.prices ?? []).map(p =>
         tuple(room.roomType ?? room.name, dayFirst(p.from) + " – " + dayFirst(p.to), p.combination.label,
           p.amount + " " + p.currency, p.source.sheet + "!" + p.source.cell)))).sort();
@@ -65,6 +73,8 @@ try {
         row.querySelector('[data-testid="cp-amount"]')?.textContent?.trim(),
         row.querySelector('[data-testid="cp-src"]')?.textContent?.trim(),
       ])));
+      assert.equal(await page.getByTestId("cp-price").filter({ visible: true }).count(), expected.length,
+        `${file}: all rows are actually visible after expanding`);
       assert.deepEqual(rendered.sort(), expected, `${file}: all room/period/combination/amount/source tuples match the actual preview`);
       console.log(`ok - S1-430 ${file}: ${expected.length} real table rows`);
     } catch (error) {
