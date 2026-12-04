@@ -34,7 +34,7 @@ const today = () => base.map(([name, category, board, total, days], i) => ({
 const future = () => today().map((o, i) => ({ ...o, boardCode: ["AI", "HB", "AI", "BB", "BB", "HB", "BB", "HB"][i], freeCancellation: i % 2 === 0, amenities: ["wifi", "pool", "beach", "spa", "parking", "kidsclub", "fitness", "restaurant"].slice(0, 2 + (i % 7)), distanceKm: { centre: 1 + i, airport: null } }));
 
 let browser;
-async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [] }) {
+async function open({ offers, locale = "en-US", width = 1440, height = 900, requests, status = "pending", voucherRequests = [], cancellationPolicy = null, cancelRequests = [] }) {
   const page = await browser.newPage({ viewport: { width, height }, locale });
   const lang = locale.slice(0, 2);
   await page.route("**/api/**", route => {
@@ -43,7 +43,8 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900, requ
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/agency/bookings" && route.request().method() === "POST") { requests.push(route.request().postDataJSON()); return route.fulfill({json:{id:"b1"}}); }
-    const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status,total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
+    const booking = {id:"b1",booking_no:"BK-1",hotel_name:"Alpha Hotel",status,cancellation_policy:cancellationPolicy,total:"1190.70",currency:"EUR",check_in:"2026-12-10",check_out:"2026-12-13",nights:[],history:[],payments:[]};
+    if (pathname === "/api/agency/bookings/b1/cancel") { cancelRequests.push(pathname); return route.fulfill({json:{status:"cancelled"}}); }
     if (pathname === "/api/agency/bookings/b1/voucher") { voucherRequests.push(pathname); return route.fulfill({body:"%PDF-1.4",contentType:"application/pdf"}); }
     if (pathname === "/api/agency/bookings/b1") return route.fulfill({json:booking});
     if (pathname === "/api/agency/bookings") return route.fulfill({json:{items:[booking]}});
@@ -107,6 +108,18 @@ try {
   await expect(approved.getByTestId("voucher-button")).toBeEnabled();
   await expect(approved.locator("#voucher-unavailable")).toHaveCount(0);
   await approved.close();
+  for (const cancellationPolicy of [{freeUntilDays:7,penaltyType:"percent",penaltyValue:25},null]) {
+    const cancelRequests = [];
+    const page = await open({offers:today().slice(0,1),locale:"tr-TR",requests:[],cancellationPolicy,cancelRequests});
+    await gotoReady(page, origin + "/?page=booking-detail&id=b1");
+    await page.getByTestId("cancel-button").click();
+    const notice = page.locator("#view .notice").first();
+    await expect(notice).toContainText(cancellationPolicy ? "Girişe 7 gün kalana kadar ücretsiz iptal; sonrasında: 25%." : "İptal koşulları mevcut değil.");
+    expect(cancelRequests).toHaveLength(0);
+    await notice.getByRole("button",{name:"Vazgeç",exact:true}).click();
+    expect(cancelRequests).toHaveLength(0);
+    await page.close();
+  }
 } finally {
   await browser?.close();
   await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
