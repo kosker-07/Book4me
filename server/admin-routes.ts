@@ -148,6 +148,43 @@ async function currencyDigitsOfRatePlan(ratePlanId: string): Promise<number> {
   if (!r) throw httpError(409, "CURRENCY_NOT_SUPPORTED");
   return Number(r.minor_units);
 }
+
+/** Resolve the currency digits (minor_units) that apply to a special offer.
+ *  Linked rooms' rate plans win; otherwise hotel-wide rate plans.
+ *  Returns 2 when no rate plans exist. Throws 400 when applicable rate plans
+ *  carry more than one minor_units value (mixed currency) — there is no
+ *  defensible single scale to store a fixed-amount offer in, so we reject
+ *  rather than silently picking an arbitrary first plan. */
+async function applicableOfferDigits(client: PoolClient, hotelId: string, roomIds?: string[]): Promise<number> {
+  if (roomIds && roomIds.length) {
+    const rows = await client.query(
+      `SELECT DISTINCT c.minor_units
+         FROM rooms r
+         JOIN rate_plans rp ON rp.room_id = r.id
+         JOIN currencies c ON c.code = rp.currency
+        WHERE r.hotel_id = $1 AND r.id = ANY($2::uuid[])
+        ORDER BY c.minor_units`,
+      [hotelId, roomIds]
+    );
+    const distinct = rows.rows.map(r => Number(r.minor_units));
+    if (distinct.length === 0) return 2;
+    if (distinct.length > 1) throw httpError(400, "INVALID_SPECIAL_OFFER", { reason: "mixed currency across linked rate plans" });
+    return distinct[0]!;
+  }
+  const rows = await client.query(
+    `SELECT DISTINCT c.minor_units
+       FROM rate_plans rp
+       JOIN rooms r ON r.id = rp.room_id
+       JOIN currencies c ON c.code = rp.currency
+      WHERE r.hotel_id = $1
+      ORDER BY c.minor_units`,
+    [hotelId]
+  );
+    const distinct = rows.rows.map(r => Number(r.minor_units));
+    if (distinct.length === 0) return 2;
+    if (distinct.length > 1) throw httpError(400, "INVALID_SPECIAL_OFFER", { reason: "mixed currency across hotel rate plans" });
+    return distinct[0]!;
+}
 const hasAtMostDecimals = (v: number, digits: number) => Math.abs(v * 10 ** digits - Math.round(v * 10 ** digits)) < 1e-6;
 
 /** Builds "SET a = $2, b = $3" from the provided fields only. */
@@ -430,14 +467,14 @@ const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
 const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
     s.amount_minor::float8 / power(10::numeric, coalesce((
-      SELECT c.minor_units FROM special_offer_rooms sor
+      SELECT MIN(c.minor_units)::int FROM special_offer_rooms sor
       JOIN rooms r ON r.id = sor.room_id
       JOIN rate_plans rp ON rp.room_id = r.id
       JOIN currencies c ON c.code = rp.currency
-      WHERE sor.special_offer_id = s.id ORDER BY rp.id LIMIT 1
+      WHERE sor.special_offer_id = s.id
     ), (
-      SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency
-      WHERE r.hotel_id = s.hotel_id ORDER BY rp.id LIMIT 1
+      SELECT MIN(c.minor_units)::int FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency
+      WHERE r.hotel_id = s.hotel_id
     ), 2)) AS amount,
     s.combinable,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
@@ -504,8 +541,7 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
     const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
-    const ratePlan = (await client.query("SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = $1 LIMIT 1", [hotelId])).rows[0];
-    const amountDigits = ratePlan ? Number(ratePlan.minor_units) : 2;
+    const amountDigits = await applicableOfferDigits(client, hotelId, offer.roomIds);
     try {
       const insertValues = Object.keys(SPECIAL_OFFER_COLUMNS).map(key => {
         const val = (offer as Record<string, unknown>)[key];
@@ -538,8 +574,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
-    const ratePlan = (await client.query("SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = $1 LIMIT 1", [before.hotel_id])).rows[0];
-    const amountDigits = ratePlan ? Number(ratePlan.minor_units) : 2;
+    const amountDigits = await applicableOfferDigits(client, before.hotel_id, offer.roomIds);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
       if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits);

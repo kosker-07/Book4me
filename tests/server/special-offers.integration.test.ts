@@ -170,4 +170,74 @@ describe("special offers", { skip: !databaseUrl }, () => {
     assert.equal(listed.status, 200);
     assert.equal(listed.body.items.find((item: { id: string }) => item.id === created.body.id)?.pct, validOffer.pct);
   });
+
+  describe("applicable currency digits (INV-CAL-API-1)", () => {
+    async function insertRatePlan(roomId: string, currency: string) {
+      await pool.query(
+        `INSERT INTO rate_plans(id, room_id, board_name, currency, cancellation_policy, payment_terms)
+         VALUES ($1,$2,'BB',$3,$4::jsonb,$5::jsonb)`,
+        [randomUUID(), roomId, currency, JSON.stringify({}), JSON.stringify({})]
+      );
+    }
+
+    const amountOffer = (roomIds: string[], amount: number) => ({
+      ...validOffer, roomIds, pct: undefined, amount,
+    });
+
+    it("accepts an amount offer on linked rooms with a single currency (EUR=2dp)", async () => {
+      await insertRatePlan(owner.roomId, "EUR");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId], 25.50));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.amount, 25.50);
+      const listed = await request(hotelOffers(owner.hotelId), owner.token);
+      assert.equal(listed.body.items[0].amount, 25.50, "round-trip preserves the decimal");
+    });
+
+    it("accepts an amount offer with no linked rooms using the hotel-wide single currency", async () => {
+      await insertRatePlan(owner.roomId, "EUR");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([], 10.00));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.amount, 10.00);
+    });
+
+    it("rejects an amount offer when linked rate plans carry mixed currencies", async () => {
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(owner.roomId, "EUR");
+      await insertRatePlan(room2.body.id, "JPY");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId, room2.body.id], 25.00));
+      assert.equal(created.status, 400, JSON.stringify(created.body));
+      assert.equal(created.body.error, "INVALID_SPECIAL_OFFER");
+    });
+
+    it("rejects an amount offer with no linked rooms when the hotel has mixed-currency rate plans", async () => {
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(owner.roomId, "EUR");
+      await insertRatePlan(room2.body.id, "JPY");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([], 25.00));
+      assert.equal(created.status, 400, JSON.stringify(created.body));
+      assert.equal(created.body.error, "INVALID_SPECIAL_OFFER");
+    });
+
+    it("PATCH re-resolves digits after roomIds change and 400s on newly mixed currency", async () => {
+      await insertRatePlan(owner.roomId, "EUR");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId], 25.00));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(room2.body.id, "JPY");
+      const updated = await request(offer(created.body.id), owner.token, "PATCH", {
+        roomIds: [owner.roomId, room2.body.id], amount: 30.00,
+      });
+      assert.equal(updated.status, 400, JSON.stringify(updated.body));
+      assert.equal(updated.body.error, "INVALID_SPECIAL_OFFER");
+    });
+  });
 });
