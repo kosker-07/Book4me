@@ -16,7 +16,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(t, { role = "system_admin", language = "en", width = 1440, atlas = true, modules = { reservations: true, reports: true } } = {}) {
+async function open(t, { role = "system_admin", language = "en", width = 1440, atlas = true, totals, modules = { reservations: true, reports: true } } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
   await context.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
   t.after(() => context.close());
@@ -32,7 +32,8 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
     if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: true, items: atlas ? [{ id: "owner-assistant", enabled: true }] : [] } });
     const pick = (from, to) => rows.filter((r) => (!q.get("status") || r.status === q.get("status")) && (!from || r.check_in >= from) && (!to || r.check_in <= to));
     if (pathname === "/api/reports/sales") {
-      if (q.get("compare") === "1") return route.fulfill({ json: serverTotals ? { current: { items: pick(q.get("from"), q.get("to")), totals: serverTotals.current }, previous: { items: [], totals: serverTotals.previous }, delta: serverTotals.delta }
+      const snapshot = totals ?? serverTotals;
+      if (q.get("compare") === "1") return route.fulfill({ json: snapshot ? { current: { items: pick(q.get("from"), q.get("to")), totals: snapshot.current }, previous: { items: [], totals: snapshot.previous }, delta: snapshot.delta }
         : { current: { items: pick(q.get("from"), q.get("to")), totals: {} }, previous: { items: [], totals: {} }, delta: {} } });
       return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")), totals: {} } });
     }
@@ -49,29 +50,66 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
 const bookingRequest = (page) => page.waitForRequest((r) => new URL(r.url()).pathname === "/api/backoffice/bookings");
 
 let serverTotals = null; // #807 REJ-FIX: set by one test to send real server totals
-for (const width of [390, 768, 1366, 1440, 1920]) {
-  test(`UI-1601-a/b: header and dashboard fit at ${width}px`, async (t) => {
-    const { page } = await open(t, { width, language: width === 390 ? "ar" : "tr" });
-    await page.getByTestId("dash-need-pending").locator(".dash-tile-count").waitFor();
-    const layout = await page.evaluate(() => {
-      const header = document.querySelector("#appHeader").getBoundingClientRect();
-      const tiles = [...document.querySelectorAll(".dash-tile")];
-      const violations = tiles.flatMap((tile) => {
-        const frame = tile.getBoundingClientRect();
-        if (!frame.width || !frame.height) return [];
-        const text = [...tile.children].map((child) => child.getBoundingClientRect());
-        const outside = text.some((box) => box.top < frame.top || box.bottom > frame.bottom || box.left < frame.left || box.right > frame.right);
-        const overlap = text.some((box, i) => text.slice(i + 1).some((other) =>
-          box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top));
-        return outside || overlap ? [tile.textContent.trim()] : [];
-      });
-      return { tiles: tiles.length, violations, headerVisible: header.height > 0 && header.right <= innerWidth,
-        scrollWidth: document.documentElement.scrollWidth };
-    });
-    assert.ok(layout.headerVisible, "header is visible within the viewport");
-    assert.ok(layout.scrollWidth <= width, "page has no horizontal overflow");
-    assert.ok(layout.tiles >= 6, "dashboard tiles have rendered");
-    assert.deepEqual(layout.violations, [], "tile text stays inside its frame without overlap");
+const dashboardWidths=[390,768,1366,1440,1920];
+const dashboardLanguages=["en","tr","ar","ru"];
+const requiredDashboardTiles=[
+  "dash-need-pending","dash-need-credit","dash-arrive-today","dash-arrive-tomorrow","dash-arrive-week","dash-sales-open",
+];
+for (const language of dashboardLanguages) for (const width of dashboardWidths) {
+  test(`S1-372 / UI-1601-a/b: header and all six dashboard tiles fit in ${language} at ${width}px`, async (t) => {
+    const totals={current:{bookings:9,countedBookings:7,totalEur:"1234.00",missingRate:0},
+      previous:{totalEur:"1000.00"},delta:{totalEur:"234.00"}};
+    const {page}=await open(t,{width,language,totals});
+    for(const id of requiredDashboardTiles) {
+      const tile=page.getByTestId(id);
+      await tile.waitFor({ state:"visible" });
+      await tile.locator(".dash-tile-label").waitFor({ state:"visible" });
+      await tile.locator(".dash-tile-count").waitFor({ state:"visible" });
+      if(id.startsWith("dash-need-")||id==="dash-sales-open")
+        await tile.locator(".dash-tile-hint").waitFor({ state:"visible" });
+    }
+    await page.getByTestId("dash-delta").waitFor({ state:"visible" });
+    const layout=await page.evaluate(ids=>{
+      const bounds=el=>el?.getBoundingClientRect();
+      const real=box=>box&&box.width>0&&box.height>0;
+      const visible=element=>element&&real(bounds(element))&&!element.hidden&&getComputedStyle(element).visibility!=="hidden";
+      const overlaps=(a,b)=>real(a)&&real(b)&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+      const appHeader=document.querySelector("#appHeader");
+      const header=bounds(appHeader), waveEl=appHeader?.querySelector(".b4b-header-wave"), wave=bounds(waveEl);
+      const logoEl=appHeader?.querySelector(".logo-link"), logo=bounds(logoEl);
+      const controls=[...(appHeader?.querySelectorAll("button,select")??[])].filter(visible).map(bounds);
+      const violations=[];
+      for(const id of ids){
+        const tile=document.querySelector('[data-testid="'+id+'"]'), box=bounds(tile);
+        if(!visible(tile)){ violations.push(id+": invisible tile");continue; }
+        if(box.left<0||box.right>innerWidth)violations.push(id+": tile outside viewport");
+        const text=[...(tile?.children??[])].filter(child=>child.textContent.trim());
+        for(const child of text)if(!visible(child))violations.push(id+": invisible tile text");
+        const frames=text.map(bounds);
+        for(let i=0;i<frames.length;i++){
+          const c=frames[i];
+          if(c.top<box.top||c.bottom>box.bottom||c.left<box.left||c.right>box.right)violations.push(id+": text outside tile");
+          if(frames.slice(i+1).some(other=>overlaps(c,other)))violations.push(id+": overlapping text");
+        }
+      }
+      const sales=bounds(document.querySelector('[data-testid="dash-sales-open"]'));
+      const delta=bounds(document.querySelector('[data-testid="dash-delta"]'));
+      return {violations,lang:document.documentElement.lang,dir:document.documentElement.dir,
+        headerVisible:real(header)&&header.left>=0&&header.right<=innerWidth,
+        logoVisible:visible(logoEl),
+        waveVisible:visible(waveEl)&&getComputedStyle(waveEl).backgroundImage.includes("header-waves.svg"),
+        waveOverlaps:overlaps(wave,logo)||controls.some(control=>overlaps(control,wave)),
+        deltaOverlaps:overlaps(sales,delta),scrollWidth:document.documentElement.scrollWidth};
+    },requiredDashboardTiles);
+    assert.equal(layout.lang,language);
+    assert.equal(layout.dir,language==="ar"?"rtl":"ltr");
+    assert.equal(layout.headerVisible,true,"header stays fully within the viewport");
+    assert.equal(layout.logoVisible,true,"header logo stays visible");
+    assert.equal(layout.waveVisible,true,"the corporate wave is present and visible");
+    assert.equal(layout.waveOverlaps,false,"the wave must not reach the logo or visible controls");
+    assert.equal(layout.deltaOverlaps,false,"the sales comparison does not intersect the total tile");
+    assert.ok(layout.scrollWidth<=width,"page has no horizontal overflow");
+    assert.deepEqual(layout.violations,[],"all expected tiles and their text are visible, contained and non-overlapping");
   });
 }
 
