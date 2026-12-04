@@ -68,21 +68,21 @@ export function planHotel(h: GridHotel): HotelPlan {
     const occupancyPrices: Record<string, number>[] = [];
     for (const p of room.periods) {
       const price = roomPrice(p);
-      if (price === null) { plan.errors.push({ room: room.name.trim(), from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); continue; }
+      if (price === null) { plan.errors.push({ room: room.name, from: p.from, to: p.to, code: "NO_ROOM_PRICE" }); continue; }
       const allotment = Number.isInteger(p.allotment) && p.allotment >= 0 ? p.allotment : 0;
       const minStay = Number.isInteger(p.min_stay) && p.min_stay! >= 1 && p.min_stay! <= 60 ? p.min_stay : null;
       const release = Number.isInteger(p.release_days) && p.release_days! >= 0 && p.release_days! <= 365 ? p.release_days : null;
       occupancyPrices.push(p.prices);
       for (const r of [{ from: p.from, to: p.to }, ...p.extra_ranges]) {
         const days = nights(r.from, r.to);
-        if (!days) { plan.errors.push({ room: room.name.trim(), from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
+        if (!days) { plan.errors.push({ room: room.name, from: r.from, to: r.to, code: "INVALID_DATE_RANGE" }); continue; }
         let overlap = false;
         for (const d of days) { if (byDate.has(d)) overlap = true; byDate.set(d, { price, allotment, occupancy: p.prices, minStay, release }); }
-        if (overlap) plan.warnings.push({ room: room.name.trim(), from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
+        if (overlap) plan.warnings.push({ room: room.name, from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
       }
     }
     // S1-379e: a room with a MISSING_DOUBLE_PRICE question must be kept even if it has no valid periods
-    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && (q.room ?? "").trim() === room.name.trim());
+    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && q.room === room.name);
     if (!byDate.size && !hasMissingDouble) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;

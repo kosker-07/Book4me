@@ -22,7 +22,7 @@ type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
 const decode=(s:string)=>s.replace(/&(?:amp|lt|gt|quot|apos);/g,m=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"}[m]??m));
 const texts=(s:string)=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1]??"")).join("");
 const attr=(s:string,k:string)=>new RegExp("\\b"+k+"=\"([^\"]*)\"").exec(s)?.[1]??"";
-export function entries(file:Buffer):Map<string,Buffer>{
+function entries(file:Buffer):Map<string,Buffer>{
  if(file.length>10485760)throw Error("FILE_TOO_LARGE");
  if(file.subarray(0,2).toString()!=="PK")throw Error("INVALID_XLSX");
  const out=new Map<string,Buffer>();let p=0,total=0;
@@ -791,12 +791,10 @@ export function contractToGrid(file: ContractFile): GridPreview {
           const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
             .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
           const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
-          if (dbl === undefined) { missingDouble = true; }
+          if (dbl === undefined) { missingDouble = true; return []; }
           if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
             warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
           }
-          // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded
-          if (dbl === undefined) return [];
           return [{
             from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
