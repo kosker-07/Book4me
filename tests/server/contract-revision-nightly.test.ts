@@ -103,3 +103,17 @@ test("S1.41 capped units preserve the number of supported occupancies without mu
     assert.equal(priceForOccupancy(n.nextOccupancy,4,[]),null);
   }
 });
+
+test("S1.41 historical IN DBL PP keys update only the source value; an unrelated double still sells at the original amount",()=>{
+  const pp={...row,combination:"IN DBL PP",amount:"400.00"}, c={rowId:"legacy",before:pp,after:{...pp,amount:"440.00"}};
+  const base={occupancy:{in_dbl_pp:400,dbl:1000},sourceRates:[pp,row]};
+  const out=prepareRevisionNightlyPrices("contract",start,[c],[night(start,base),night(next,base)]);
+  assert.equal(out.ok,true);if(out.ok)for(const d of out.updates){
+    assert.equal(d.nextPrice,"1000.00");
+    assert.deepEqual(d.nextOccupancy,{in_dbl_pp:440,dbl:1000});
+    assert.equal(priceForOccupancy(d.nextOccupancy,2,[]),1000);
+  }
+  for(const other of [{...base,sourceRates:[pp]},{...base,occupancy:{...base.occupancy,pp_dbl:400}}])
+    assert.deepEqual(prepareRevisionNightlyPrices("contract",start,[c],[night(start,other),night(next,other)]),
+      {ok:false,error:"REVISION_UNSUPPORTED_RATE"});
+});

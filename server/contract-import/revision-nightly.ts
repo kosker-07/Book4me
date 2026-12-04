@@ -68,17 +68,22 @@ function provenDrivenRate(row:RevisionInventoryNight, before:RevisionRate, price
   if(candidates.filter(matches).length!==1)return null;
   const rest=candidates.filter(c=>!matches(c)).map(value=>({value,key:revisionOccupancyKey(value.combination)}));
   if(priceKey==="pp_dbl"){
+    // Older approved "IN DBL PP" workbooks retain an inert display key.
+    // Preserve that exact key and require an independently verified double rate before changing it.
+    const legacy=before.combination.trim().replace(/\s+/g," ").toUpperCase()==="IN DBL PP" && "in_dbl_pp" in occ;
+    if(legacy && "pp_dbl" in occ)return null;
+    const personKey=legacy?"in_dbl_pp":"pp_dbl";
     if(rest.some(c=>!c.key || driven(c.key)) || ["pax2","room","unit2"].some(k=>k in occ) ||
-      !compareValue(occ.pp_dbl,oldAmount))return null;
+      !compareValue(occ[personKey],oldAmount))return null;
     const explicitDouble=rest.filter(c=>c.key==="dbl");
     if(explicitDouble.length){
       const literal=explicitDouble[0]!, base=unit(literal.value.amount);
       if(explicitDouble.length!==1||base===null||literal.value.currency!==before.currency||
           !compareValue(occ.dbl,base)||unit(row.price)!==base)return null;
       // The independently-priced double remains the sell rate. Only its separately listed per-person cell changes.
-      return {columns:{pp_dbl:Number(newAmount)/100},price:row.price};
+      return {columns:{[personKey]:Number(newAmount)/100},price:row.price};
     }
-    if(!compareValue(occ.dbl,oldAmount*2n)||unit(row.price)!==oldAmount*2n ||
+    if(legacy||!compareValue(occ.dbl,oldAmount*2n)||unit(row.price)!==oldAmount*2n ||
         !Number.isSafeInteger(Number(newAmount*2n)))return null;
     return {columns:{pp_dbl:Number(newAmount)/100,dbl:Number(newAmount*2n)/100},price:canonical(newAmount*2n)};
   }
