@@ -224,7 +224,9 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   assert.equal(await toastText(page), "");
   const expectedHref = "/api/contracts/import/" + importId + "/original";
   assert.equal(await page.getByTestId("import-result").locator("a[download]").getAttribute("href"), expectedHref);
-  await page.reload({ waitUntil: "load" });
+  // Finish legitimate requests before navigating away; the browser guard still rejects every failed request.
+  await page.waitForLoadState("networkidle");
+  await page.reload({ waitUntil: "networkidle" });
   await page.getByTestId("nav-department-product-contracts").waitFor();
   const link = page.getByTestId("nav-contract-import");
   if (!(await page.getByTestId("import-form").isVisible())) {
