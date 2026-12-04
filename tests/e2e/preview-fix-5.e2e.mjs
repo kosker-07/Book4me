@@ -38,6 +38,8 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
     }
     if (pathname === "/api/backoffice/bookings" || pathname === "/api/agency/bookings") return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")).map((r) => ({ id: r.booking_no, ...r })) } });
     if (pathname === "/api/admin/market-groups" && route.request().method() === "GET") return route.fulfill({json:{items:[{id:"g1",name:"Existing market",countries:[]}]}});
+    if (pathname === "/api/admin/hotels/h1") return route.fulfill({json:{id:"h1",name:"Test hotel",status:"active",rooms:[],ratePlans:[],publications:[]}});
+    if (pathname === "/api/admin/hotels/h1/contracts") return route.fulfill({json:{items:[{id:"c1",name:"Test contract",status:"active",currency:"EUR"}]}});
     if (pathname.startsWith("/api/")) return route.fulfill({ json: { items: [] } });
     const file = resolve(web, pathname === "/" ? "index.html" : "." + pathname);
     if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) return route.fulfill({ status: 404, body: "" });
@@ -74,9 +76,11 @@ for (const language of ["tr","en","ar","ru"]) {
 }
 for(const theme of ["light","dark"]){
   test("S1.34 shared contract status chip contrast "+theme,async t=>{
-    const {page}=await open(t,{theme});
-    const contrast=await page.evaluate(()=>{
-      const badge=document.createElement("span");badge.className="chip chip-ok";badge.textContent="Aktif";document.body.append(badge);
+    const {page}=await open(t,{theme,screen:"hotel-detail&id=h1"});
+    const badge=page.getByTestId("contract-row-c1").locator(".chip-ok");
+    await badge.waitFor();
+    assert.match(await badge.innerText(), /Aktif|Active/);
+    const contrast=await badge.evaluate(badge=>{
       const css=getComputedStyle(badge);
       const rgb=s=>s.match(/[\d.]+/g).map(Number);
       const fg=rgb(css.color),bg=rgb(css.backgroundColor);
