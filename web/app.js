@@ -1645,7 +1645,7 @@ function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
   const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
-  const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const fmt = date => date.toLocaleDateString(historical ? getLanguage() : "tr-TR", {day:"numeric",month:"short"});
   const setRange = (from, to) => {
     input.dataset.checkin = iso(from);
     input.dataset.checkout = iso(to);
@@ -1664,21 +1664,21 @@ function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}
     const header = document.createElement("div");
     header.className = "b4b-calendar-nav";
     const prev = document.createElement("button");
-    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label",historical?t("fin.prevMonth"):"Önceki ay");
     prev.disabled = !historical && offset === 0;
     prev.onclick = () => { offset = historical ? offset-1 : Math.max(0,offset-1); render(); };
     const next = document.createElement("button");
-    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label",historical?t("fin.nextMonth"):"Sonraki ay");
     next.onclick = () => { offset++; render(); };
-    header.append(prev,node("strong",start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin"),next);
+    header.append(prev,node("strong",historical ? t(start?"fin.endDate":"fin.startDate") : (start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin")),next);
     popup.append(header);
     const months = document.createElement("div"); months.className = "b4b-calendar-months";
     for(let m=0;m<2;m++){
       const monthDate = new Date(todayDate.getFullYear(),todayDate.getMonth()+offset+m,1);
       const group = document.createElement("div"); group.className = "b4b-calendar-month";
-      group.append(node("strong",monthDate.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})));
+      group.append(node("strong",monthDate.toLocaleDateString(historical ? getLanguage() : "tr-TR",{month:"long",year:"numeric"})));
       const grid = document.createElement("div");grid.className="b4b-calendar-grid";
-      for(const day of ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"])grid.append(node("span",day));
+      for(const day of (historical ? Array.from({length:7},(_,i)=>new Date(2024,0,1+i).toLocaleDateString(getLanguage(),{weekday:"short"})) : ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"]))grid.append(node("span",day));
       const first = (monthDate.getDay()+6)%7;
       for(let blank=0;blank<first;blank++)grid.append(node("span",""));
       const days = new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0).getDate();
@@ -1686,7 +1686,7 @@ function bed4bookDateRange(input, { checkIn, checkOut, historical = false } = {}
         const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
         const button=document.createElement("button");button.type="button";button.textContent=String(d);
         button.disabled=!historical && date<todayDate;
-        button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
+        button.setAttribute("aria-label",date.toLocaleDateString(historical ? getLanguage() : "tr-TR",{day:"numeric",month:"long",year:"numeric"}));
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
           if(!start||date<start||(!historical&&date.getTime()===start.getTime())){start=date;render();return;}
