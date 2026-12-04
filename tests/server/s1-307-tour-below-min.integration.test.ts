@@ -175,6 +175,33 @@ test("S1-307c the agency and the hotel are mailed once, deduplicated", { skip },
   assert.equal(dupe.rows[0].n, 1);
 });
 
+test("S1-307c pickup hotels linked only to inactive bookings do not receive a below-minimum notice", { skip }, async () => {
+  const stale: {id:string; status:string}[] = [];
+  for (const status of ["cancelled", "rejected"] as const) {
+    const partner = randomUUID(), hotel = randomUUID(), booking = randomUUID();
+    await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,$2,'master')", [partner, status + " pickup partner"]);
+    await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,$3,'Belek','active')",
+      [hotel, partner, status + " pickup hotel"]);
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",
+      [randomUUID(), status + "-pickup@test.local", hashPassword(PW), partner]);
+    await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,kind,total,currency,status,room_count,
+        guest_first_name,guest_last_name,guest_email)
+      VALUES($1,'TO3-INACTIVE-' || $2,$3,'tour',80,'EUR',$4,1,'Ada','Yilmaz',$5)`,
+      [booking, status, w.buyer, status, status + "-guest@test.local"]);
+    await pool.query(`INSERT INTO tour_bookings(booking_id,tour_id,departure_id,tour_date,pax_adult,pax_child,pax_infant,
+        currency,net_minor,pickup_hotel_id,pickup_time)
+      VALUES($1,$2,$3,'2027-03-10',1,0,0,'EUR',8000,$4,'08:15')`,
+      [booking, w.tour, w.dep, hotel]);
+    stale.push({id:booking,status});
+  }
+  const r = await call("POST", `/api/tour-ops/departures/${w.dep}/cancel-below-min`, w.t.dmc, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.cancelled, 2, "only the two live bookings are cancelled now");
+  assert.equal(r.body.mailsQueued, 2);
+  assert.deepEqual((await outbox(w.dep)).map(row => row.to_address), ["buyer-user@test.local", "hotel-user@test.local"]);
+  for (const booking of stale) assert.equal(await bookingStatus(booking.id), booking.status);
+});
+
 test("S1-307d the fee follows the uploader's percent and is zero by default", { skip }, async () => {
   const r = await call("POST", `/api/tour-ops/departures/${w.dep}/cancel-below-min`, w.t.dmc, {});
   assert.equal(r.status, 200, JSON.stringify(r.body));

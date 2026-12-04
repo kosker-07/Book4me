@@ -297,8 +297,9 @@ async function belowMinRecipients(db: Db, departureId: string): Promise<string[]
        SELECT b.agency_id FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
         WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
        UNION
-       SELECT h.owner_agency_id FROM tour_bookings tb JOIN hotels h ON h.id = tb.pickup_hotel_id
-        WHERE tb.departure_id = $1)
+       SELECT h.owner_agency_id FROM tour_bookings tb
+         JOIN bookings b ON b.id = tb.booking_id JOIN hotels h ON h.id = tb.pickup_hotel_id
+        WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected'))
      SELECT DISTINCT ON (u.agency_id) u.email
        FROM users u JOIN parties p ON p.agency_id = u.agency_id
       WHERE u.active
