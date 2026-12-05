@@ -301,7 +301,7 @@ for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 
         page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/excel-revision-" + part)),
         page.getByTestId("excel-revision-" + id).click(),
       ]);
-      assert.equal(response.status(), 200, part + " must hit the actual authorized server route");
+      assert.equal(response.status(), part === "prepare" ? 201 : 200, part + " must hit the actual authorized server route");
       return response.json();
     };
     const revisionName = "season-revision-" + language + ".xlsx";
