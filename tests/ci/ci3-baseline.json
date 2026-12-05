@@ -2289,6 +2289,23 @@
     "  return tools.some(tool => GUEST_READING_TOOLS.includes(tool.name)) ? \"guest-personal\" : \"tenant-commercial\";",
     "  return \"tenant-commercial\";"
    ]
-  ]
- }
+   ]
+  },
+  {
+  "id": "M433",
+  "what": "Unknown-board ('Contract rate') finding suppressed so S1-431a loses one expected finding",
+  "expect": [
+   "S1-431a"
+  ],
+  "tests": [
+   "tests/server/s1-431-contract-health.integration.test.ts"
+   ],
+   "edits": [
+    [
+     "server/contract-health.ts",
+     "rp.board_name === \"Contract rate\"",
+     "rp.board_name === false"
+    ]
+   ]
+  }
 ]
