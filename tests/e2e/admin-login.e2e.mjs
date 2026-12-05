@@ -267,11 +267,20 @@ function revisionWorkbook(hotel, amount) {
     member("xl/worksheets/sheet1.xml", "<worksheet><sheetData>" + xml + "</sheetData></worksheet>"),
   ]);
 }
-for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 1280], ["ar", "ar", 390], ["ru-RU", "ru", 390]]) {
-  await run("real Excel revision " + language, { locale, viewport: { width, height: 900 }, acceptDownloads: true }, async page => {
+async function verifyBrowserRevision(page, language, account) {
     assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname), "this write test only runs on local synthetic data");
-    await signIn(page, EMAIL, PASSWORD);
+    await signIn(page, account?.email ?? EMAIL, account?.password ?? PASSWORD);
     await page.locator("#app").waitFor({ state: "visible" });
+    if (account) {
+      const session = await page.request.get(BASE + "/api/auth/session");
+      assert.equal(session.status(), 200);
+      const me = await session.json();
+      assert.equal(me.role, "master_agency");
+      assert.equal(me.agencyId, account.agencyId);
+      const permissions = await page.request.get(BASE + "/api/dmc/permissions");
+      assert.equal(permissions.status(), 200);
+      assert.equal((await permissions.json()).modules.hotel, true);
+    }
     const hotel = "E2E Revision " + language + " " + Date.now();
     const workbook = revisionWorkbook(hotel, "1000"), revision = revisionWorkbook(hotel, "1200");
     const preview = await page.request.post(BASE + "/api/contracts/import/preview", {
@@ -334,8 +343,80 @@ for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 
     const [download] = await Promise.all([page.waitForEvent("download"), original.click()]);
     assert.equal(download.suggestedFilename(), revisionName);
     assert.deepEqual(await readFile(await download.path()), revision, "archived revision bytes equal the sent workbook");
+    return {contractId, revisionId: prepared.revisionId, version: prepared.version, workbook: revision};
+}
+
+for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 1280], ["ar", "ar", 390], ["ru-RU", "ru", 390]]) {
+  await run("real Excel revision " + language, { locale, viewport: { width, height: 900 }, acceptDownloads: true }, async page => {
+    await verifyBrowserRevision(page, language);
   });
 }
+
+let revisionTenantA, revisionTenantB, ownRevisionEvidence;
+await run("create two synthetic DMC revision accounts", { locale: "en-US" }, async page => {
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname));
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  const headers = { "X-Requested-With": "bed4book" };
+  const createTenant = async label => {
+    const account = {email: "revision-" + label + "-" + Date.now() + "@test.local", password: globalThis.crypto.randomUUID()};
+    const agency = await page.request.post(BASE + "/api/admin/agencies", { headers, data: { name: "Revision DMC " + label + " " + Date.now(), type: "master" } });
+    assert.equal(agency.status(), 201);
+    const {id: agencyId} = await agency.json();
+    const user = await page.request.post(BASE + "/api/admin/users", { headers, data: {...account, role: "master_agency", agencyId} });
+    assert.equal(user.status(), 201);
+    return { ...account, agencyId };
+  };
+  revisionTenantA = await createTenant("alpha");
+  revisionTenantB = await createTenant("bravo");
+  assert.notEqual(revisionTenantA.agencyId, revisionTenantB.agencyId);
+  // Seed the hotel entitlement in the disposable browser DB, not via a mocked permission endpoint.
+  const db = new URL(process.env.DATABASE_URL);
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(db.hostname));
+  assert.ok(["/b4b_revision", "/bed4book_e2e"].includes(db.pathname));
+  const { Client } = (await import("pg")).default;
+  const client = new Client({ connectionString: db.href });
+  await client.connect();
+  try {
+    const pkg = await client.query("INSERT INTO packages(name) VALUES($1) RETURNING id", ["Excel revision E2E " + globalThis.crypto.randomUUID()]);
+    const packageId = pkg.rows[0].id;
+    await client.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'hotel',true)", [packageId]);
+    const seeded = await client.query(
+      "UPDATE agencies SET package_id=$1, contract_services=ARRAY['hotel'] WHERE id=ANY($2::uuid[])",
+      [packageId, [revisionTenantA.agencyId, revisionTenantB.agencyId]]);
+    assert.equal(seeded.rowCount, 2);
+  } finally {
+    await client.end();
+  }
+});
+
+await run("real Excel revision own DMC", { locale: "en-US", viewport: { width: 1280, height: 900 }, acceptDownloads: true }, async page => {
+  ownRevisionEvidence = await verifyBrowserRevision(page, "en", revisionTenantA);
+});
+
+await run("foreign DMC cannot read or change Excel revision", { locale: "en-US" }, async page => {
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname));
+  await signIn(page, revisionTenantB.email, revisionTenantB.password);
+  await page.locator("#app").waitFor({ state: "visible" });
+  const session = await page.request.get(BASE + "/api/auth/session");
+  assert.equal(session.status(), 200);
+  const me = await session.json();
+  assert.equal(me.role, "master_agency");
+  assert.equal(me.agencyId, revisionTenantB.agencyId);
+  const {contractId, revisionId, version, workbook} = ownRevisionEvidence;
+  const root = BASE + "/api/admin/contracts/" + contractId + "/excel-revision-";
+  const headers = { "X-Requested-With": "bed4book" };
+  const compare = await page.request.post(root + "preview", {headers:{...headers,"Content-Type":"application/octet-stream"},data:workbook});
+  assert.equal(compare.status(), 404);
+  assert.equal((await compare.json()).error, "NOT_FOUND");
+  for(const part of ["price-review","apply"]){
+    const result = await page.request.post(root + part, {headers,data:{revisionId,version,approve:true}});
+    assert.equal(result.status(), 404, "foreign tenant cannot " + part);
+    assert.equal((await result.json()).error, "NOT_FOUND");
+  }
+  const original = await page.request.get(BASE + "/api/contracts/import/" + revisionId + "/original");
+  assert.equal(original.status(), 404, "foreign tenant cannot download the archive");
+});
 
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
 // invokes only this file, so chaining keeps the new checks in CI without a workflow edit.
