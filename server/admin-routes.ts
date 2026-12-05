@@ -579,7 +579,13 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     let amountDigits: number | undefined;
     if (body.amount !== undefined && body.amount !== null)
       amountDigits = await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
-    if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    if (body.roomIds !== undefined) {
+      if (body.amount === undefined || body.amount === null) {
+        if (typeof offer.amount === "number" && Number.isFinite(offer.amount) && offer.amount > 0)
+          await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
+      }
+      await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    }
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
       if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits!);
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);

@@ -254,5 +254,61 @@ describe("special offers", { skip: !databaseUrl }, () => {
       assert.equal(updated.status, 400, JSON.stringify(updated.body));
       assert.equal(updated.body.error, "INVALID_SPECIAL_OFFER");
     });
+
+    it("PATCH roomIds-only on an amount offer re-checks digits: 400 on newly mixed currency", async () => {
+      await insertRatePlan(owner.roomId, "EUR");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId], 25.00));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(room2.body.id, "JPY");
+      const updated = await request(offer(created.body.id), owner.token, "PATCH", {
+        roomIds: [owner.roomId, room2.body.id],
+      });
+      assert.equal(updated.status, 400, JSON.stringify(updated.body));
+      assert.equal(updated.body.error, "INVALID_SPECIAL_OFFER");
+      const listed = await request(hotelOffers(owner.hotelId), owner.token);
+      const item = listed.body.items.find((i: { id: string }) => i.id === created.body.id);
+      assert.deepEqual(item?.roomIds, [owner.roomId], "rooms unchanged after rejected digits re-check");
+    });
+
+    it("PATCH roomIds-only on an amount offer accepts a single-currency re-link", async () => {
+      await insertRatePlan(owner.roomId, "EUR");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId], 25.00));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(room2.body.id, "EUR");
+      const updated = await request(offer(created.body.id), owner.token, "PATCH", {
+        roomIds: [room2.body.id],
+      });
+      assert.equal(updated.status, 200, JSON.stringify(updated.body));
+      assert.deepEqual(updated.body.roomIds, [room2.body.id]);
+      assert.equal(updated.body.amount, 25.00);
+    });
+
+    it("PATCH active on a pct offer on a mixed-currency hotel returns 200", async () => {
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(owner.roomId, "EUR");
+      await insertRatePlan(room2.body.id, "JPY");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", {
+        ...validOffer, roomIds: [], pct: 12,
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const id = created.body.id;
+      const off = await request(offer(id), owner.token, "PATCH", { active: false });
+      assert.equal(off.status, 200, JSON.stringify(off.body));
+      assert.equal(off.body.active, false);
+      const on = await request(offer(id), owner.token, "PATCH", { active: true });
+      assert.equal(on.status, 200, JSON.stringify(on.body));
+      assert.equal(on.body.active, true);
+    });
   });
 });
