@@ -148,6 +148,43 @@ async function currencyDigitsOfRatePlan(ratePlanId: string): Promise<number> {
   if (!r) throw httpError(409, "CURRENCY_NOT_SUPPORTED");
   return Number(r.minor_units);
 }
+
+/** Resolve the currency digits (minor_units) that apply to a special offer.
+ *  Linked rooms' rate plans win; otherwise hotel-wide rate plans.
+ *  Returns 2 when no rate plans exist. Throws 400 when applicable rate plans
+ *  carry more than one minor_units value (mixed currency) — there is no
+ *  defensible single scale to store a fixed-amount offer in, so we reject
+ *  rather than silently picking an arbitrary first plan. */
+async function applicableOfferDigits(client: PoolClient, hotelId: string, roomIds?: string[]): Promise<number> {
+  if (roomIds && roomIds.length) {
+    const rows = await client.query(
+      `SELECT DISTINCT c.minor_units
+         FROM rooms r
+         JOIN rate_plans rp ON rp.room_id = r.id
+         JOIN currencies c ON c.code = rp.currency
+        WHERE r.hotel_id = $1 AND r.id = ANY($2::uuid[])
+        ORDER BY c.minor_units`,
+      [hotelId, roomIds]
+    );
+    const distinct = rows.rows.map(r => Number(r.minor_units));
+    if (distinct.length === 0) return 2;
+    if (distinct.length > 1) throw httpError(400, "INVALID_SPECIAL_OFFER", { reason: "mixed currency across linked rate plans" });
+    return distinct[0]!;
+  }
+  const rows = await client.query(
+    `SELECT DISTINCT c.minor_units
+       FROM rate_plans rp
+       JOIN rooms r ON r.id = rp.room_id
+       JOIN currencies c ON c.code = rp.currency
+      WHERE r.hotel_id = $1
+      ORDER BY c.minor_units`,
+    [hotelId]
+  );
+    const distinct = rows.rows.map(r => Number(r.minor_units));
+    if (distinct.length === 0) return 2;
+    if (distinct.length > 1) throw httpError(400, "INVALID_SPECIAL_OFFER", { reason: "mixed currency across hotel rate plans" });
+    return distinct[0]!;
+}
 const hasAtMostDecimals = (v: number, digits: number) => Math.abs(v * 10 ** digits - Math.round(v * 10 ** digits)) < 1e-6;
 
 /** Builds "SET a = $2, b = $3" from the provided fields only. */
@@ -423,12 +460,23 @@ adminRouter.patch("/api/admin/rate-plans/:id", ...productWriters, h(async (req, 
 const SPECIAL_OFFER_TYPES = new Set(["early_booking", "last_minute", "long_stay", "honeymoon", "discount"]);
 const MAX_SPECIAL_OFFER_PERCENT = 100;
 const SPECIAL_OFFER_COLUMNS = {
-  type: "type", pct: "pct", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
+  type: "type", pct: "pct", amount: "amount_minor", combinable: "combinable", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
   saleFrom: "sale_from", saleTo: "sale_to", active: "active",
 } as const;
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
 const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
+    s.amount_minor::float8 / power(10::numeric, coalesce((
+      SELECT MIN(c.minor_units)::int FROM special_offer_rooms sor
+      JOIN rooms r ON r.id = sor.room_id
+      JOIN rate_plans rp ON rp.room_id = r.id
+      JOIN currencies c ON c.code = rp.currency
+      WHERE sor.special_offer_id = s.id
+    ), (
+      SELECT MIN(c.minor_units)::int FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency
+      WHERE r.hotel_id = s.hotel_id
+    ), 2)) AS amount,
+    s.combinable,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
     ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds"
@@ -442,8 +490,12 @@ function specialOfferBody(body: unknown) {
 }
 
 function validateSpecialOffer(offer: Record<string, any>) {
-  const { type, pct, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
-  if (!SPECIAL_OFFER_TYPES.has(type) || !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+  const { type, pct, amount, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
+  const pctPresent = typeof pct !== "undefined" && pct !== null;
+  const amountPresent = typeof amount !== "undefined" && amount !== null;
+  const hasPct = pctPresent && Number.isFinite(pct) && pct > 0 && pct <= MAX_SPECIAL_OFFER_PERCENT;
+  const hasAmount = amountPresent && Number.isFinite(amount) && amount > 0;
+  if (!SPECIAL_OFFER_TYPES.has(type) || !(hasPct || hasAmount) || (pctPresent && amountPresent)
       || !Number.isInteger(minNights) || minNights < 1 || minNights > 2147483647
       || !isCalendarDate(stayFrom) || !isCalendarDate(stayTo) || stayFrom > stayTo
       || !isCalendarDate(saleFrom) || !isCalendarDate(saleTo) || saleFrom > saleTo
@@ -487,13 +539,21 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
   const hotelId = uuidParam(req), id = randomUUID();
   const row = await withTransaction(async client => {
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
-    const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
+    const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
+    let amountDigits: number | undefined;
+    if ((offer as Record<string, unknown>).amount !== undefined && (offer as Record<string, unknown>).amount !== null)
+      amountDigits = await applicableOfferDigits(client, hotelId, offer.roomIds);
     try {
+      const insertValues = Object.keys(SPECIAL_OFFER_COLUMNS).map(key => {
+        const val = (offer as Record<string, unknown>)[key];
+        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, amountDigits!);
+        return val;
+      });
       await client.query(
-        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+        `INSERT INTO special_offers(id, hotel_id, type, pct, amount_minor, combinable, min_nights, stay_from, stay_to, sale_from, sale_to, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id, hotelId, ...insertValues]);
     } catch (error) {
       if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
         throw httpError(404, "NOT_FOUND");
@@ -516,8 +576,18 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
-    if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    let amountDigits: number | undefined;
+    if (body.amount !== undefined && body.amount !== null)
+      amountDigits = await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
+    if (body.roomIds !== undefined) {
+      if (body.amount === undefined || body.amount === null) {
+        if (typeof offer.amount === "number" && Number.isFinite(offer.amount) && offer.amount > 0)
+          await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
+      }
+      await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    }
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
+      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits!);
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
       await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
     }
@@ -541,15 +611,21 @@ adminRouter.delete("/api/admin/special-offers/:id", ...productWriters, h(async (
 
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
 adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async (req, res) => {
-  const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
+  const id = uuidParam(req), { dateFrom, dateTo, price, allotment, releaseDays, minStay } = req.body || {};
   const extra = req.body?.extra_ranges === undefined ? [] : req.body.extra_ranges;
   if (!Array.isArray(extra)) throw httpError(400, "INVALID_EXTRA_RANGE");
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
   const priceSent = typeof price !== "undefined";
   const allotmentSent = typeof allotment !== "undefined";
-  if (!priceSent && !allotmentSent) throw httpError(400, "NOTHING_TO_UPDATE");
+  const releaseSent = typeof releaseDays !== "undefined";
+  const minStaySent = typeof minStay !== "undefined";
+  if (!priceSent && !allotmentSent && !releaseSent && !minStaySent) throw httpError(400, "NOTHING_TO_UPDATE");
   if (allotmentSent && (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000))
     throw httpError(400, "INVALID_ALLOTMENT");
+  // S1-351: release / min stay are optional per write; omitted keeps the stored value (never resets).
+  if (releaseDays !== undefined && (typeof releaseDays !== "number" || !Number.isInteger(releaseDays) || releaseDays < 0 || releaseDays > 365)
+      || minStay !== undefined && (typeof minStay !== "number" || !Number.isInteger(minStay) || minStay < 1 || minStay > 60))
+    throw httpError(400, "INVALID_RELEASE_MIN_STAY");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   let digits: number | undefined;
@@ -609,32 +685,36 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     // Only the fields that were sent are overwritten; unsent fields keep their stored value.
     const written = await client.query(
       combinations
-        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), $6::jsonb
+        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, release_days, min_stay, occupancy_prices)
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), COALESCE($6::smallint, ex.release_days), COALESCE($7::smallint, ex.min_stay), $8::jsonb
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            LEFT JOIN LATERAL (
-             SELECT price, allotment FROM inventory_daily
+             SELECT price, allotment, release_days, min_stay FROM inventory_daily
              WHERE rate_plan_id = $1 AND stay_date = d::date
            ) ex ON true
            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
              allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END,
+             release_days = CASE WHEN $6 IS NOT NULL THEN COALESCE(EXCLUDED.release_days, inventory_daily.release_days) ELSE inventory_daily.release_days END,
+             min_stay = CASE WHEN $7 IS NOT NULL THEN COALESCE(EXCLUDED.min_stay, inventory_daily.min_stay) ELSE inventory_daily.min_stay END,
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
-         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-            SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
-              FROM unnest($2::date[], $3::date[]) AS r(f, t)
-            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-            LEFT JOIN LATERAL (
-              SELECT price, allotment FROM inventory_daily
-              WHERE rate_plan_id = $1 AND stay_date = d::date
-            ) ex ON true
-            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
-            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
-              allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END
-            RETURNING stay_date`,
-      combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
+          : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, release_days, min_stay)
+             SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), COALESCE($6::smallint, ex.release_days), COALESCE($7::smallint, ex.min_stay)
+               FROM unnest($2::date[], $3::date[]) AS r(f, t)
+             CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+             LEFT JOIN LATERAL (
+               SELECT price, allotment, release_days, min_stay FROM inventory_daily
+               WHERE rate_plan_id = $1 AND stay_date = d::date
+             ) ex ON true
+             WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+             ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+               allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END,
+               release_days = CASE WHEN $6 IS NOT NULL THEN COALESCE(EXCLUDED.release_days, inventory_daily.release_days) ELSE inventory_daily.release_days END,
+               min_stay = CASE WHEN $7 IS NOT NULL THEN COALESCE(EXCLUDED.min_stay, inventory_daily.min_stay) ELSE inventory_daily.min_stay END
+             RETURNING stay_date`,
+      combinations ? [id, starts, ends, storedPrice, allotment, releaseDays, minStay, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment, releaseDays, minStay]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
     const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
@@ -652,7 +732,7 @@ adminRouter.get("/api/admin/rate-plans/:id/calendar", ...productReaders, h(async
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
-    "SELECT stay_date::text AS date, price, allotment, reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
+    "SELECT stay_date::text AS date, price, allotment, release_days AS \"releaseDays\", min_stay AS \"minStay\", reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
   res.json({ items: rows });
 }));
 
