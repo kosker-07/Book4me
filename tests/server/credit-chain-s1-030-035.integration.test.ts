@@ -211,10 +211,20 @@ test("S1-035a the credit approval audit stores the FX rate and valid time used f
 });
 
 // S1.4 | S1-035: "Limit kontrolü eşzamanlı taleplerde de aşılamaz."
-test("S1-035b two concurrent bookings cannot both pass a limit that only fits one", { skip }, async () => {
+test("S1-035b two concurrent bookings cannot both pass a limit that only fits one", { skip }, async (t) => {
   const w = await seed();
   await openDirect(w);
   assert.equal((await setLimit(w, 300)).status, 200);
+
+  // A single app process queues same-group requests, so the outcomes alone do not
+  // verify the database-level protection. Have the isolated test database witness the
+  // isolation level on the actual booking inserts without changing production code.
+  await pool.query(`ALTER TABLE bookings ADD CONSTRAINT s1_035b_serializable_writes
+    CHECK (current_setting('transaction_isolation') = 'serializable') NOT VALID`);
+  t.after(async () => {
+    await pool.query("ALTER TABLE bookings DROP CONSTRAINT s1_035b_serializable_writes");
+  });
+
   const both = await Promise.all([bookOnce(w), bookOnce(w)]);
   assert.deepEqual(both.map(b => b.status).sort(), ["awaiting_credit_approval", "pending"],
     "one fits, the other waits: " + JSON.stringify(both.map(b => b.status)));
