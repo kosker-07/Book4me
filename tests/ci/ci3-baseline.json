@@ -1802,201 +1802,6 @@
   ]
  },
  {
-  "id": "M372",
-  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
-  "expect": [
-   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
-  ],
-  "tests": [
-   "tests/server/ai-owner.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/registry.ts",
-    "  findRecord: \"low\",\n",
-    ""
-   ]
-  ]
- },
- {
-  "id": "M122",
-  "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
-  "expect": [
-   "S1-206b: a proposal tool never executes; the runtime queues it instead"
-  ],
-  "tests": [
-   "tests/server/ma1-approval-guard.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/runtime.ts",
-    "        if (tool.risk !== \"low\") {",
-    "        if (false && tool.risk !== \"low\") {"
-   ]
-  ]
- },
- {
-  "id": "M123",
-  "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
-  "expect": [
-   "S1-207b: both channels write audit entries with actor, channel and agent"
-  ],
-  "tests": [
-   "tests/server/ma1-approval-guard.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/conversations.ts",
-    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
-    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
-   ]
-  ]
- },
- {
-  "id": "M262",
-  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
-  "expect": [
-   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
-  ],
-  "tests": [
-   "tests/server/export.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/report-routes.ts",
-    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
-    "            o.name AS seller,"
-   ]
-  ]
- },
- {
-  "id": "M263",
-  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
-  "expect": [
-   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
-  ],
-  "tests": [
-   "tests/server/export.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/dmc-routes.ts",
-    "WHERE type='sub' AND parent_agency_id=$1 AND ",
-    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
-   ]
-  ]
- },
- {
-  "id": "M382",
-  "what": "S1-347 product write falls back to the child agency when the parent link is gone",
-  "expect": [
-   "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
-   "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
-  ],
-  "tests": [
-   "tests/server/prod-perm.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/admin-routes.ts",
-    "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
-    "    if (!parent) return req.auth!.agencyId as string;"
-   ]
-  ]
- },
- {
-  "id": "M102",
-  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
-  "expect": [
-   "S1-187"
-  ],
-  "tests": [
-   "tests/server/crm4a-cases.test.ts"
-  ],
-  "edits": [
-   [
-    "server/crm/cases.ts",
-    "  const mask = !operator && !sameTenant;",
-    "  const mask = false;"
-   ]
-  ]
- },
- {
-  "id": "M295",
-  "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
-  "expect": [
-   "S1-185e"
-  ],
-  "tests": [
-   "tests/server/crm4a-cases.test.ts"
-  ],
-  "edits": [
-   [
-    "server/crm/cases.ts",
-    "      const done = await withTransaction<Escalation | null>(async client => {",
-    "      const done = await (async (client: any) => {"
-   ],
-   [
-    "server/crm/cases.ts",
-    "      });\n      if (done) out.push(done);",
-    "      })(db);\n      if (done) out.push(done);"
-   ]
-  ]
- },
- {
-  "id": "M145",
-  "what": "Supplier visibility gate treats every buyer as granted when no rule exists (default open instead of closed)",
-  "expect": [
-   "HB-GRANT-1",
-   "HB-GRANT-3",
-   "HB-GRANT-5"
-  ],
-  "tests": [
-   "tests/server/hotelbeds-grant.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/suppliers/visibility.ts",
-    "  return Boolean(row.allowed) && !row.denied;",
-    "  return !row.denied;"
-   ]
-  ]
- },
- {
-  "id": "M176",
-  "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
-  "expect": [
-   "S1-032b"
-  ],
-  "tests": [
-   "tests/server/credit-chain-s1-030-035.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
-    "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
-   ]
-  ]
- },
- {
-  "id": "M177",
-  "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
-  "expect": [
-   "S1-035b"
-  ],
-  "tests": [
-   "tests/server/credit-chain-s1-030-035.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "    }, agencyId, \"SERIALIZABLE\");",
-    "    }, agencyId);"
-   ]
-  ]
- },
- {
   "id": "M351",
   "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
   "expect": [
@@ -2118,6 +1923,91 @@
   ]
  },
  {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M122",
+  "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
+  "expect": [
+   "S1-206b: a proposal tool never executes; the runtime queues it instead"
+  ],
+  "tests": [
+   "tests/server/ma1-approval-guard.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "        if (tool.risk !== \"low\") {",
+    "        if (false && tool.risk !== \"low\") {"
+   ]
+  ]
+ },
+ {
+  "id": "M123",
+  "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
+  "expect": [
+   "S1-207b: both channels write audit entries with actor, channel and agent"
+  ],
+  "tests": [
+   "tests/server/ma1-approval-guard.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/conversations.ts",
+    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+    "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+   ]
+  ]
+ },
+ {
+  "id": "M262",
+  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+  "expect": [
+   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+    "            o.name AS seller,"
+   ]
+  ]
+ },
+ {
+  "id": "M263",
+  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+  "expect": [
+   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ",
+    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+   ]
+  ]
+ },
+ {
   "id": "M321",
   "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
   "expect": [
@@ -2152,6 +2042,131 @@
   ]
  },
  {
+  "id": "M382",
+  "what": "S1-347 product write falls back to the child agency when the parent link is gone",
+  "expect": [
+   "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+   "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
+  ],
+  "tests": [
+   "tests/server/prod-perm.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
+    "    if (!parent) return req.auth!.agencyId as string;"
+   ]
+  ]
+ },
+ {
+  "id": "M102",
+  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
+  "expect": [
+   "S1-187"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "  const mask = !operator && !sameTenant;",
+    "  const mask = false;"
+   ]
+  ]
+ },
+ {
+  "id": "M295",
+  "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
+  "expect": [
+   "S1-185e"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "      const done = await withTransaction<Escalation | null>(async client => {",
+    "      const done = await (async (client: any) => {"
+   ],
+   [
+    "server/crm/cases.ts",
+    "      });\n      if (done) out.push(done);",
+    "      })(db);\n      if (done) out.push(done);"
+   ]
+  ]
+ },
+ {
+  "id": "M345",
+  "what": "Import list drops the owner scope, so one DMC reads another DMC's contract imports",
+  "expect": [
+   "CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  const scopeSql = s.sql === \"true\" ? \"true\" : \"owner_agency_id = $1\";\n  const scopeParams: unknown[] = s.sql === \"true\" ? [] : s.params;",
+    "  const scopeSql = \"true\";\n  const scopeParams: unknown[] = [];"
+   ]
+  ]
+ },
+ {
+  "id": "M346",
+  "what": "hasExceptions=false is ignored, so clean imports show up in the exceptions list",
+  "expect": [
+   "CI4 hasExceptions=true reads plan errors; false is the complement"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (hasExceptions !== undefined) preds.push(() => hasExceptions ? planErrorsSql : `NOT ${planErrorsSql}`);",
+    "  if (hasExceptions === true) preds.push(() => planErrorsSql);"
+   ]
+  ]
+ },
+ {
+  "id": "M347",
+  "what": "The from bound is dropped, so the date range only caps the end",
+  "expect": [
+   "CI2 from/to narrows on created_at"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (q.from) preds.push(bind => `ci.created_at >= ${bind(q.from)}::date`);\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M370",
+  "what": "Booking paging drops the id tie-break, so rows with an equal created_at get an unstable order across pages",
+  "expect": [
+   "LF1-19 paging over equal created_at keeps one stable order: three pages, three distinct rows"
+  ],
+  "tests": [
+   "tests/server/list-filter-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      WHERE ${page.sql} ORDER BY b.created_at ${dir}, b.id ${dir} LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,",
+    "      WHERE ${page.sql} ORDER BY b.created_at ${dir} LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,"
+   ]
+  ]
+ },
+ {
   "id": "M411",
   "what": "S1-350 /api/me stops sending the caller's own e-mail and full name",
   "expect": [
@@ -2165,6 +2180,23 @@
     "server/app.ts",
     "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language,\n               email: row.email, name: row.full_name ?? null });",
     "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language });"
+   ]
+  ]
+ },
+ {
+  "id": "M371",
+  "what": "openTo=market ignores seller-wide (hotel_id NULL) allow rules, so a whole-market DMC lists no hotels",
+  "expect": [
+   "LF1-20 openTo=market matches a seller-wide allow and an active hotel deny hides one hotel"
+  ],
+  "tests": [
+   "tests/server/list-filter-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/hotel-list.ts",
+    "        WHERE d.seller_agency_id = h.owner_agency_id AND (d.hotel_id IS NULL OR d.hotel_id = h.id)\n          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)",
+    "        WHERE d.seller_agency_id = h.owner_agency_id AND d.hotel_id = h.id\n          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)"
    ]
   ]
  },
@@ -2183,6 +2215,59 @@
     "server/admin-routes.ts",
     "      ? \"UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name\"",
     "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
+   ]
+  ]
+ },
+ {
+  "id": "M145",
+  "what": "Supplier visibility gate treats every buyer as granted when no rule exists (default open instead of closed)",
+  "expect": [
+   "HB-GRANT-1",
+   "HB-GRANT-3",
+   "HB-GRANT-5"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-grant.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/visibility.ts",
+    "  return Boolean(row.allowed) && !row.denied;",
+    "  return !row.denied;"
+   ]
+  ]
+ },
+ {
+  "id": "M176",
+  "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
+  "expect": [
+   "S1-032b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
+    "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
+   ]
+  ]
+ },
+ {
+  "id": "M177",
+  "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
+  "expect": [
+   "S1-035b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    }, agencyId, \"SERIALIZABLE\");",
+    "    }, agencyId);"
    ]
   ]
  },

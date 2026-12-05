@@ -52,6 +52,13 @@ Static inventory from base `claude/clever-thompson-awnwcc` (`e5f085beb8074df12e1
 
 Total: 45 routes. A tenant test must compare both status and JSON body for existing foreign ID and random missing UUID. For PDF responses compare status and normalized body; successful foreign access is a security failure. No product code modifications permitted.
 
+## Collection endpoints (no tenant 404: a foreign id returns an empty page)
+
+| Method | Route | Source | Foreign id behaviour |
+|---|---|---|---|
+| GET | `/api/agency/bookings` | `server/app.ts:1017` | `hotelId`/`agencyId` outside the sub-agency gives an empty page, `total` 0 (`list-filter-1.integration.test.ts` LF1-03) |
+| GET | `/api/backoffice/bookings` | `server/app.ts:1223` | a master's foreign `hotelId` gives an empty page; the platform sees every row (LF1-09) |
+
 ## Role-gate exclusions (not tenant 404 candidates)
 
 Operator-only `/api/backoffice/*` routes and platform-only administrative routes return `403` to a master/sub-agency before resource lookup; those must be tested under an authorized role with a tenant-owned resource, not falsely treated as a DMC 404 comparison. `/r/:token` is a public bearer-token route, `/api/webhooks/mail/inbound/:tenantKey` is a webhook credential route, and `/api/admin/currencies/:code` is not a tenant-owned UUID route. These are not equivalent to tenant-owned resource IDs.
