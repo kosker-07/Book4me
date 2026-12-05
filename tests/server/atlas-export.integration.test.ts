@@ -336,11 +336,13 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
         assert.equal(file.status, 200);
         assert.match(file.type, /spreadsheetml/);
         assert.deepEqual(file.buf, rows[0].body);
+        assert.equal((await download(card.downloadUrl, w.t.masterB!)).status, 404, "the card is bound to the asking actor; another user gets 404");
         const plain = await post("yalnızca metinle yanıtla");
         assert.equal(plain.status, "done", JSON.stringify(plain));
         assert.equal(plain.answer, "tamam");
         assert.equal(Object.hasOwn(plain, "files"), false, "a later text answer must not carry the earlier file");
         assert.equal((await exportFiles()).length, 1);
+        assert.equal(turn, 3, "three model calls: tool_use + text for the first ask, text for the second");
       } finally {
         await new Promise<void>((resolve, reject) => fixtureServer.close(error => error ? reject(error) : resolve()));
       }
