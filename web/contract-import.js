@@ -1,16 +1,15 @@
-import { t } from "./i18n.js";
+import { t, getLanguage } from "./i18n.js";
 // Excel contract import screen: choose file -> preview (no inventory saved) -> terms + hotel selection -> confirm.
 // No inline styles (CSP style-src 'self'); uses the existing card/list/chip/danger classes.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const errorText={INVALID_XLSX:'Dosya okunamadı. Geçerli bir .xlsx sözleşme dosyası seçin.',FILE_TOO_LARGE:'Dosya 10 MB sınırını aşıyor.',NO_HOTELS_FOUND:'Dosyada otel/oda bloğu bulunamadı.',
   DUPLICATE_IMPORT:'Bu dosya daha önce yüklenmiş.',ALREADY_CONFIRMED:'Bu önizleme zaten kaydedildi.',INVALID_RATE_PLAN_TERMS:'İptal ve ödeme koşulları eksik veya geçersiz.',
-  OWNER_AGENCY_REQUIRED:'Sözleşmenin ait olduğu DMC\'yi seçin.',TOO_MANY_NIGHTS:'Dosyada çok fazla gece var; dosyayı bölün.',FILE_REQUIRED:'Dosya seçin.'};
+  TOO_MANY_NIGHTS:'Dosyada çok fazla gece var; dosyayı bölün.',FILE_REQUIRED:'Dosya seçin.'};
 const issueText={NO_ROOM_PRICE:'Çift kişilik oda fiyatı yok',INVALID_DATE_RANGE:'Geçersiz tarih aralığı',OVERLAPPING_PERIOD_LAST_WINS:'Dönemler çakışıyor, sonraki dönem geçerli',INVALID_CURRENCY:'Para birimi okunamadı',NO_HOTEL_NAME:'Otel adı okunamadı'};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
 
-async function upload(file,ownerAgencyId){
-  const q=ownerAgencyId?'?ownerAgencyId='+encodeURIComponent(ownerAgencyId):'';
-  const res=await fetch('/api/contracts/import/preview'+q,{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
+async function upload(file){
+  const res=await fetch('/api/contracts/import/preview',{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
     headers:{'Content-Type':'application/octet-stream','X-Requested-With':'bed4book','X-File-Name':encodeURIComponent(file.name).slice(0,200)}});
   let data={};try{data=await res.json()}catch{}
   if(!res.ok){const e=new Error(data.error||'HTTP_'+res.status);e.code=data.error||'HTTP_'+res.status;e.status=res.status;e.fields=data.fields;throw e}
@@ -61,14 +60,15 @@ export async function contractImport(ctx){
   const platform=['system_admin','back_office'].includes(session.user?.role);
   const form=node('form');form.dataset.testid='import-form';
   const file=input(t("l10n.contractFileXlsxAtMost"),'file','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'import-file'});file.i.value='';
-  let owner=null;
-  if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['',t("l10n.select")],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
+  const labels={en:['Contract owner','Own DMC'],tr:['Sözleşme sahibi','Kendi DMC hesabı'],ar:['مالك العقد','حساب DMC الخاص'],ru:['Владелец договора','Свой аккаунт DMC']};
+  const [ownerLabel,ownDmc]=labels[getLanguage()]||labels.en;
+  const owner=node('p',undefined,'muted');owner.dataset.testid='import-owner';
+  owner.append(node('span',ownerLabel+': '),node('strong',platform?'BED4BOOK':ownDmc));form.append(owner);
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
-    if(platform&&!owner.i.value)return message(errorText.OWNER_AGENCY_REQUIRED);
-    go.disabled=true;try{showPreview(ctx,result,await upload(f,owner?.i.value))}catch(e){say(ctx,e)}finally{go.disabled=false}};
+    go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }
