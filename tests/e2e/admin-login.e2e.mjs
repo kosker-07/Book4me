@@ -6,6 +6,7 @@
 import { chromium, devices } from "playwright";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -22,7 +23,7 @@ function watchErrors(page, allowConsole) {
     if (m.type() !== "error" || (allowConsole && allowConsole.test(m.text()))) return;
     errors.push("console: " + m.text());
   });
-  page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
+  page.on("requestfailed", r => errors.push("requestfailed: " + r.method() + " " + new URL(r.url()).pathname + " " + (r.failure()?.errorText ?? "unknown")));
   return errors;
 }
 
@@ -160,18 +161,34 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const dmcName = "E2E Import DMC " + Date.now();
+  const decoyCompleted = page.waitForEvent("requestfinished", request =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/admin/agencies");
   const created = await page.evaluate(async name => {
     const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return r.status;
+    const raw = await r.text();
+    return { status: r.status, complete: raw.length > 0, body: JSON.parse(raw) };
   }, dmcName);
-  assert.equal(created, 201);
+  assert.equal(created.status, 201);
+  assert.equal(created.complete, true, "decoy create body must arrive before navigation");
+  assert.ok(created.body && typeof created.body === "object");
+  await decoyCompleted;
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
-  await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
-  await page.getByTestId("import-preview-btn").click();
+  const importForm = page.getByTestId("import-form");
+  const owner = importForm.getByTestId("import-owner");
+  await owner.waitFor({ state: "visible" });
+  assert.equal((await owner.innerText()).trim(), "Sözleşme sahibi: BED4BOOK");
+  assert.equal(await importForm.locator('[name="ownerAgencyId"]').count(), 0, "no owner override in the form");
+  const uploaded = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
+  await page.getByTestId("import-file").setInputFiles(uploaded);
+  const [preview] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview"),
+    page.getByTestId("import-preview-btn").click(),
+  ]);
+  assert.equal(preview.status(), 201);
+  assert.equal(new URL(preview.url()).searchParams.has("ownerAgencyId"), false);
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
   const wizard = page.getByTestId("import-price-review");
@@ -190,6 +207,108 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   } else assert.ok(new URL(first.url()).pathname.endsWith("/confirm"), "ordinary approval works when no anomaly is flagged");
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
+  assert.equal(await toastText(page), "");
+  const original = page.getByTestId("import-result").locator('a[download]');
+  const href = await original.getAttribute("href");
+  assert.match(href ?? "", /^\/api\/contracts\/import\/[0-9a-f-]{36}\/original$/i);
+  await page.reload();
+  await page.getByTestId("nav-department-product-contracts").waitFor();
+  const importLink = page.getByTestId("nav-contract-import");
+  if (!(await importLink.isVisible())) await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+  await importLink.click();
+  const historyDownload = page.getByTestId("import-history").locator('a[download][href="' + href + '"]');
+  await historyDownload.waitFor({ state: "visible" });
+  const downloadPromise = page.waitForEvent("download");
+  await historyDownload.click();
+  const download = await downloadPromise;
+  assert.equal(await download.failure(), null);
+  assert.deepEqual(await readFile(await download.path()), await readFile(uploaded), "history downloads the original Excel after reload, byte for byte");
+  console.log("ok - original Excel browser download matches source after reload");
+});
+
+
+function workbookFromRows(rows) {
+  const member = (path, value) => {
+    const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(body.length, 18); header.writeUInt32LE(body.length, 22); header.writeUInt16LE(name.length, 26);
+    return Buffer.concat([header, name, body]);
+  };
+  const sheet = `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => value
+    ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${value}</t></is></c>` : "").join("")}</row>`).join("")}</sheetData></worksheet>`;
+  return Buffer.concat([
+    member("xl/workbook.xml", '<workbook><sheets><sheet name="Rates" r:id="rId1"/></sheets></workbook>'),
+    member("xl/worksheets/sheet1.xml", sheet),
+  ]);
+}
+
+await run("Excel anomalous price requires a second browser approval", { viewport: { width: 1280, height: 900 } }, async page => {
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  await openAdminPage(page, "contract-import");
+  const name = "Browser Price Review " + Date.now();
+  const workbook = workbookFromRows([
+    ["HOTEL NAME", name], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", "2027-04-01", "2027-04-03"],
+    ...[["STANDARD ROOM", "200"], ["STANDARD ROOM GARDEN VIEW", "990"], ["STANDARD ROOM POOL VIEW", "1000"], ["STANDARD ROOM SEA VIEW", "1010"]]
+      .flatMap(([room, amount]) => [[room, "", "", "Max 2 Adults"], ["ALLOTMENT", "5"], ["DOUBLE", amount]]),
+  ]);
+  await page.getByTestId("import-file").setInputFiles({name:"price-review.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",buffer:workbook});
+  const [preview] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview"),
+    page.getByTestId("import-preview-btn").click(),
+  ]);
+  assert.equal(preview.status(), 201);
+  const {importId, priceAnomalies} = await preview.json();
+  assert.match(importId, /^[0-9a-f-]{36}$/i);
+  const anomaly = priceAnomalies.find(x => x.room === "STANDARD ROOM");
+  assert.equal(anomaly?.reference, 1000);
+  assert.equal(anomaly?.deviationPercent, -80);
+  assert.deepEqual(anomaly?.price.source, {sheet:"Rates",cell:"B7"});
+  const warning = page.getByTestId("import-price-review");
+  await warning.waitFor({state:"visible"});
+  assert.match(await warning.innerText(), /Rates!B7.*200 EUR.*1000 EUR/);
+  const path = "/api/contracts/import/" + importId;
+  const isPost = (r, suffix) => r.request().method() === "POST" && new URL(r.url()).pathname === path + suffix;
+  const posts = [];
+  page.on("request", request => {
+    const p = new URL(request.url()).pathname;
+    if (request.method() === "POST" && p.startsWith(path + "/")) posts.push(p.slice(path.length));
+  });
+  const approve = page.getByTestId("import-price-review-approve");
+  assert.equal(await approve.isVisible(), false);
+  const [requested] = await Promise.all([page.waitForResponse(r => isPost(r,"/price-review")), page.getByTestId("import-confirm").click()]);
+  assert.equal(requested.status(), 200);
+  assert.deepEqual(requested.request().postDataJSON(), {request:true});
+  assert.equal((await requested.json()).priceReview.state, "required");
+  await approve.waitFor({state:"visible"});
+  assert.deepEqual(posts, ["/price-review"]);
+  assert.equal(await page.getByTestId("import-result").isVisible(), false);
+  const history = async () => {
+    const r = await page.request.get(BASE + "/api/contracts/imports");
+    assert.equal(r.status(), 200);
+    return (await r.json()).items.find(x => x.id === importId);
+  };
+  const beforeApproval = await history();
+  assert.equal(beforeApproval?.status, "preview");
+  assert.equal(beforeApproval.confirmed_at, null);
+  const [approved, confirmed] = await Promise.all([
+    page.waitForResponse(r => isPost(r,"/price-review")),
+    page.waitForResponse(r => isPost(r,"/confirm")),
+    approve.click(),
+  ]);
+  assert.equal(approved.status(), 200);
+  assert.deepEqual(approved.request().postDataJSON(), {approve:true});
+  assert.equal((await approved.json()).priceReview.state, "approved");
+  assert.equal(confirmed.status(), 200);
+  assert.deepEqual(posts, ["/price-review","/price-review","/confirm"]);
+  await page.getByTestId("import-result").waitFor({state:"visible"});
+  assert.match(await page.getByTestId("import-result").innerText(), /: 4 oda/);
+  assert.equal((await history())?.status, "confirmed");
+  const original = page.getByTestId("import-result").locator("a[download]");
+  const [download] = await Promise.all([page.waitForEvent("download"), original.click()]);
+  assert.equal(await download.failure(), null);
+  assert.deepEqual(await readFile(await download.path()), workbook);
   assert.equal(await toastText(page), "");
 });
 
