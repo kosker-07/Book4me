@@ -6,6 +6,7 @@
 import { chromium, devices } from "playwright";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -22,7 +23,7 @@ function watchErrors(page, allowConsole) {
     if (m.type() !== "error" || (allowConsole && allowConsole.test(m.text()))) return;
     errors.push("console: " + m.text());
   });
-  page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
+  page.on("requestfailed", r => errors.push("requestfailed: " + r.method() + " " + new URL(r.url()).pathname + " " + (r.failure()?.errorText ?? "unknown")));
   return errors;
 }
 
@@ -160,24 +161,56 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const dmcName = "E2E Import DMC " + Date.now();
+  const decoyCompleted = page.waitForEvent("requestfinished", request =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/admin/agencies");
   const created = await page.evaluate(async name => {
     const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return r.status;
+    const raw = await r.text();
+    return { status: r.status, complete: raw.length > 0, body: JSON.parse(raw) };
   }, dmcName);
-  assert.equal(created, 201);
+  assert.equal(created.status, 201);
+  assert.equal(created.complete, true, "decoy create body must arrive before navigation");
+  assert.ok(created.body && typeof created.body === "object");
+  await decoyCompleted;
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
-  await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
-  await page.getByTestId("import-preview-btn").click();
+  const importForm = page.getByTestId("import-form");
+  const owner = importForm.getByTestId("import-owner");
+  await owner.waitFor({ state: "visible" });
+  assert.equal((await owner.innerText()).trim(), "Sözleşme sahibi: BED4BOOK");
+  assert.equal(await importForm.locator('[name="ownerAgencyId"]').count(), 0, "no owner override in the form");
+  const uploaded = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
+  await page.getByTestId("import-file").setInputFiles(uploaded);
+  const [preview] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview"),
+    page.getByTestId("import-preview-btn").click(),
+  ]);
+  assert.equal(preview.status(), 201);
+  assert.equal(new URL(preview.url()).searchParams.has("ownerAgencyId"), false);
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
   await page.getByTestId("import-confirm").click();
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
   assert.equal(await toastText(page), "");
+  const original = page.getByTestId("import-result").locator('a[download]');
+  const href = await original.getAttribute("href");
+  assert.match(href ?? "", /^\/api\/contracts\/import\/[0-9a-f-]{36}\/original$/i);
+  await page.reload();
+  await page.getByTestId("nav-department-product-contracts").waitFor();
+  const importLink = page.getByTestId("nav-contract-import");
+  if (!(await importLink.isVisible())) await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+  await importLink.click();
+  const historyDownload = page.getByTestId("import-history").locator('a[download][href="' + href + '"]');
+  await historyDownload.waitFor({ state: "visible" });
+  const downloadPromise = page.waitForEvent("download");
+  await historyDownload.click();
+  const download = await downloadPromise;
+  assert.equal(await download.failure(), null);
+  assert.deepEqual(await readFile(await download.path()), await readFile(uploaded), "history downloads the original Excel after reload, byte for byte");
+  console.log("ok - original Excel browser download matches source after reload");
 });
 
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
