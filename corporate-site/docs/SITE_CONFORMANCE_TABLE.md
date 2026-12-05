@@ -20,4 +20,12 @@ Lighthouse thresholds (S1-242) are not measured by this suite.
 | /ai-first-solutions.html | S1-241 hreflang + canonical | pass | 5 hreflang, 1 canonical |
 | /ai-first-solutions.html | S1-242 only allowed claims (audit restrictions) | pass |  |
 | /ai-first-solutions.html | S1-242 four languages and RTL | pass | tr/en/ar/ru |
+| /?lang=tr | S1-241 lang honoured on load | pass | tr/ltr title=BED4BOOK | Global Travel Marke |
+| /?lang=en | S1-241 lang honoured on load | pass | en/ltr title=BED4BOOK | Global Travel Marke |
+| /?lang=ar | S1-241 lang honoured on load | pass | ar/rtl title=BED4BOOK | Global Travel Marke |
+| /?lang=ru | S1-241 lang honoured on load | pass | ru/ltr title=BED4BOOK | Global Travel Marke |
+| /ai-first-solutions.html?lang=tr | S1-241 lang honoured on load | pass | tr/ltr title=BED4BOOK AI-First Solutions |
+| /ai-first-solutions.html?lang=en | S1-241 lang honoured on load | pass | en/ltr title=BED4BOOK AI-First Solutions |
+| /ai-first-solutions.html?lang=ar | S1-241 lang honoured on load | pass | ar/rtl title=BED4BOOK AI-First Solutions |
+| /ai-first-solutions.html?lang=ru | S1-241 lang honoured on load | pass | ru/ltr title=BED4BOOK AI-First Solutions |
 | site | S1-241 sitemap.xml and robots.txt | pass |  |
