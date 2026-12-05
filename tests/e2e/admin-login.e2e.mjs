@@ -169,9 +169,18 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
+  const importForm = page.getByTestId("import-form");
+  const owner = importForm.getByTestId("import-owner");
+  await owner.waitFor({ state: "visible" });
+  assert.equal((await owner.innerText()).trim(), "Sözleşme sahibi: BED4BOOK");
+  assert.equal(await importForm.locator('[name="ownerAgencyId"]').count(), 0, "import ownership is never chosen in the form");
   await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
-  await page.getByTestId("import-preview-btn").click();
+  const [previewResponse] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview"),
+    page.getByTestId("import-preview-btn").click(),
+  ]);
+  assert.equal(previewResponse.status(), 201, "preview succeeds without choosing a DMC");
+  assert.equal(new URL(previewResponse.url()).searchParams.has("ownerAgencyId"), false, "preview never sends an owner override");
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
   await page.getByTestId("import-confirm").click();

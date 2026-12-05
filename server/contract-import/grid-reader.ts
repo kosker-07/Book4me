@@ -12,15 +12,21 @@ export type GridPeriod = GridDateRange & {
   allotment: number;
   prices: Record<string, number>;
 };
-export type GridRoom = { name: string; periods: GridPeriod[] };
-export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[] };
+export type RoomCapacity = { adults: number; children: number; infants: number };
+export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource };
+export type ContractRoomHeader = { roomCount: number | null; size: number | null; source: GridSource };
+export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null;
+  pendingDoublePrices?: { questionId: string; period: GridPeriod }[];
+  priceCells?: ContractPriceCell[]; header?: ContractRoomHeader };
+export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null; from?: string; to?: string };
+export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
 type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
 const decode=(s:string)=>s.replace(/&(?:amp|lt|gt|quot|apos);/g,m=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"}[m]??m));
 const texts=(s:string)=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1]??"")).join("");
 const attr=(s:string,k:string)=>new RegExp("\\b"+k+"=\"([^\"]*)\"").exec(s)?.[1]??"";
-function entries(file:Buffer):Map<string,Buffer>{
+export function entries(file:Buffer):Map<string,Buffer>{
  if(file.length>10485760)throw Error("FILE_TOO_LARGE");
  if(file.subarray(0,2).toString()!=="PK")throw Error("INVALID_XLSX");
  const out=new Map<string,Buffer>();let p=0,total=0;
@@ -36,7 +42,7 @@ function entries(file:Buffer):Map<string,Buffer>{
  }
  if(!out.has("xl/workbook.xml"))throw Error("INVALID_XLSX");return out;
 }
-function parseSheets(file:Buffer):Sheet[]{
+export function parseSheets(file:Buffer):Sheet[]{
  const zip=entries(file),wb=zip.get("xl/workbook.xml")?.toString()??"",rels=zip.get("xl/_rels/workbook.xml.rels")?.toString()??"";
  const shared=[...(zip.get("xl/sharedStrings.xml")?.toString()??"").matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>texts(m[1]??""));
  const paths=new Map<string,string>();
@@ -191,8 +197,15 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
  const rooms:GridRoom[]=[];
  for(let i=0;i<blocks.length;i++){
   const start=blocks[i]??0,end=blocks[i+1]??(Math.max(...ids)+1);
+  const rawName = cell(s, start, 1);
+  const extraText = [...(s.rows.get(start)?.entries() ?? [])].filter(([c]) => c > 2).map(([, v]) => v)
+    .filter(v => /maximum|max\s+\d|can take|infant|adult|chd|pax/i.test(v)).join(" ");
+  const maxText = [rawName, extraText].filter(Boolean).join(" ").trim() || null;
   const room: GridRoom = {
-   name: cell(s, start, 1),
+   name: cleanRoomName(rawName),
+   description: maxText ?? rawName,
+   max_text: maxText,
+   capacity: parseCapacity(maxText),
    periods: periods.map(({ col: _col, extra_ranges, ...period }) => ({
     ...period,
     extra_ranges: extra_ranges.map(range => ({ ...range })),
@@ -230,4 +243,622 @@ export function readGridPreview(file:Buffer):GridPreview{
  const warnings:GridWarning[]=[],hotels:GridHotel[]=[],skipped:GridPreview["skipped"]=[];
  for(const s of parseSheets(file)){const hotel=parse(s,warnings);if(hotel)hotels.push(hotel);else skipped.push({sheet:s.name,reason:"Oda bloğu veya dönem bulunamadı"});}
  return {hotels,skipped,warnings};
+}
+
+// --- S1.36 layout-free contract read ---------------------------------------------------------
+/** The S1.36 SEJOUR family states every room's capacity in words on the header row. S1.36 has no
+ *  exception by file age, so those workbooks go through readContract too: their placeholder cells
+ *  become questions and are answered, never loaded as a price. */
+export function isSejourLayout(file: Buffer): boolean {
+  for (const s of parseSheets(file))
+    for (const row of s.rows.values())
+      for (const v of row.values())
+        if (/maximum\s+accom+odation\s+in\s+room/i.test(v)) return true;
+  return false;
+}
+// Every value keeps the sheet and cell it came from. A field the contract does not have is listed
+// in not_in_contract instead of taking a default; anything ambiguous becomes a question.
+export type GridSource = { sheet: string; cell: string };
+export type GridPrice = GridSource & { amount: number; label?: string };
+export type ContractPeriod = {
+  from: string; to: string;
+  header_cells: string[];
+  extra_ranges: { from: string; to: string; header_cells: string[] }[];
+  release_days: number | null; min_stay: number | null;
+  allotment: GridPrice | null;
+  status: "open" | "closed" | "close_out" | "on_request" | "ask_and_sale";
+};
+export type ContractRoom = {
+  name: string; raw_name: string; source: GridSource;
+  count: number | null; area_m2: number | null; max_text: string | null;
+  capacity: { adults: number; children: number; infants: number } | null;
+  sales_status: "open" | "ask_and_sale";
+  periods: (ContractPeriod & { prices: Record<string, GridPrice> })[];
+};
+export type ContractHotel = {
+  name: string; region: string; concept: string; currency: string; market: string; sheet: string;
+  periods: { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[] }[];
+  rooms: ContractRoom[];
+  promotions: { text: string; source: GridSource }[];
+  markets: { included: string[]; excluded: string[] };
+  payment_terms: string[]; cancellation_terms: string[]; no_show: string[];
+  not_in_contract: string[];
+  unread: (GridSource & { id: string; value: string; text: string; resolution: null })[];
+  questions: (GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null })[];
+};
+export type QuestionAnswerType = "date_range" | "number" | "currency" | "choice";
+/** The confirm can only take an answer in the shape the question asks for. One shared list: the
+ *  reader's codes and the answer types the resolve route validates against. */
+export const questionAnswerType = (code: string): QuestionAnswerType => {
+  switch (code) {
+    case "MISSING_CURRENCY": return "currency";
+    case "BROKEN_DATE": case "MISSING_EB": case "EARLY_BOOKING_MISSING": case "CLOSED_DAYS": return "date_range";
+    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE": case "PERIODLESS_ALLOTMENT": case "ALLOTMENT_WITHOUT_PERIOD":
+    case "CAPACITY_UNREADABLE": case "MISSING_DOUBLE_PRICE": case "NO_ALLOTMENT": return "number";
+    default: return "choice";
+  }
+};
+export type ContractFile = { hotels: ContractHotel[]; skipped: { sheet: string; reason: string }[]; warnings: GridWarning[] };
+const colName = (c: number): string => { let s = ""; for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+const a1 = (col: number, row: number): string => colName(col) + row;
+const round2 = (raw: string): number => Math.round(Number(raw.replace(",", ".")) * 100) / 100;
+const numberAt = (s: Sheet, r: number, c: number): number | null => {
+  const raw = cell(s, r, c);
+  if (!raw) return null;
+  const n = Number(raw.replace(",", "."));
+  return Number.isFinite(n) && raw.replace(".", "").replace(",", "").replace(/-/g, "").trim() !== "" && /^-?[\d.,]+$/.test(raw) ? n : null;
+};
+const labelAt = (s: Sheet, r: number): string => cell(s, r, 1) || cell(s, r, 2);
+const isCloseOut = (v: string): boolean => /CLOSE[\s-]*OUT/i.test(v);
+const isOnRequest = (v: string): boolean => /ON\s*REQUEST|SOR[\s-]*SAT/i.test(v);
+
+function isStructural(raw: string): boolean {
+  const u = raw.toUpperCase().replace(/\s+/g, " ").trim();
+  if (!u) return true;
+  if (/^CHILD REDUCTIONS|ACCOMMODATION CALCULATION|^CHILDREN ACCOMMODATION/.test(u)) return true;
+  if (/^ALLOTMENT\b|^KONTENJAN\b/.test(u)) return true;
+  if (/RELEASE|OPSİYON|OPSIYON|MINIMUM?\s*(STAY|KONAKLAMA)|^MIN STAY\b/.test(u)) return true;
+  if (/^CONDITIONS?\b|^KOŞULLAR|^SARTLAR|^UYGULAMA|^OTHER CONDITIONS/.test(u)) return true;
+  if (/PROMOTION|İNDİRİM|INDIRIM|ERKEN REZERVASYON|EARLY BOOKING|^EB\d|DISCOUNT|KICKBACK|TURBO BONUS|HOTEL EXTRA|FREE OF CHARGE|28\.02/.test(u)) return true;
+  if (/^PRICES?\b|^CONCEPT\b|^CURRENCY\b|^HOTEL NAME\b|^REGION\b|^MARKET\b|^PAYMENT\b|^NOTE\b|^WEB SITE\b|^AİRCONDİTİON|^AIRCONDITION/.test(u)) return true;
+  return false;
+}
+
+function isOccupancy(raw: string): boolean {
+  const u = raw.toUpperCase().replace(/\s+/g, " ").trim();
+  if (!u || u.length > 70) return false;
+  // A room name carries its stock/size and max-pax sentence; it is never an occupancy line.
+  if (/NR\.?\s*OF|M²/i.test(u)) return false;
+  if (/^CHILD REDUCTIONS|ACCOMMODATION CALCULATION/.test(u)) return false;
+  if (/PER\s*PERSON|PER\s*PAX|IN\s*DBL\s*PP|^P\.?P\.?$|^\(P\.?P\.?\)$/.test(u)) return true;
+  if (/^DBL\b|^DOUBLE|^SINGLE|^SNG\b|^TRIPLE|^ROOM$/.test(u)) return true;
+  if (/^UNIT\b/.test(u)) return true;
+  if (/^\d+\s*\+\s*\d+/.test(u)) return true;
+  if (/^\d+\s*(?:[-–]\s*\d+\s*)?PAX\b/.test(u)) return true;
+  if (/^\d+\s*(?:ADL|AD|ADULTS?)\b/.test(u)) return true;
+  if (/\bADL\b|\bADULTS?\b|\bCHD\b|\bCHILD(REN)?\b|\bINF(ANT)?\b|\bPAX\b/.test(u)) return true;
+  return false;
+}
+
+// S1-381: a room name is the type only. Stock count, m² and capacity notes belong to the room
+// details, so the name is cut at the first group that carries them.
+const cleanRoomName = (raw: string): string => {
+  let n = (raw.split(/\r?\n/)[0] ?? raw).trim();
+  for (const g of n.matchAll(/\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)) {
+    const inner = g[1] ?? "";
+    if (/m²|m2\b|\bROOMS?\b|can take|infant|adults?\b|\bCHD\b|\bPAX\b|max(?:imum)?\b/i.test(inner)) {
+      n = n.slice(0, g.index).trim();
+      break;
+    }
+  }
+  return n.replace(/\s*\*+\s*$/, "").trim();
+};
+
+function parseCapacity(text: string | null): RoomCapacity | null {
+  if (!text) return null;
+  const u = text.toLowerCase().replace(/\s+/g, " ");
+  let adults = 0, children = 0, infants = 0;
+  // "2 Adult + 1 CHD", "3 Adult", "4 Adult or 3 Adult + 1 CHD"
+  for (const m of u.matchAll(/(\d+)\s*(?:adults?|adl|ad)\b(?:\s*\+\s*(\d+)\s*(?:chd|child|children)\b)?/g)) {
+    adults = Math.max(adults, Number(m[1]));
+    if (m[2]) children = Math.max(children, Number(m[2]));
+  }
+  // "Max 2+2 or 3+1"
+  for (const m of u.matchAll(/(\d+)\s*\+\s*(\d+)/g)) {
+    adults = Math.max(adults, Number(m[1]));
+    children = Math.max(children, Number(m[2]));
+  }
+  // "3 pax", "2 persons"
+  for (const m of u.matchAll(/(\d+)\s*(?:pax|persons?)\b/g)) adults = Math.max(adults, Number(m[1]));
+  // "Can take additionally 2 infants (0-1,99)"
+  for (const m of u.matchAll(/(\d+)\s*infants?\b/g)) infants = Math.max(infants, Number(m[1]));
+  if (!adults) return null;
+  return { adults, children, infants };
+}
+
+type BasePeriod = { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[]; release_days: number | null; min_stay: number | null; startCol: number; endCol: number };
+
+function dateCells(s: Sheet, r: number): { col: number; day: string }[] {
+  const row = s.rows.get(r);
+  if (!row) return [];
+  return [...row.entries()]
+    .map(([col, raw]) => ({ col, day: col >= 2 ? asDate(raw) : null }))
+    .filter((x): x is { col: number; day: string } => !!x.day)
+    .sort((a, b) => a.col - b.col);
+}
+
+function findPeriods(s: Sheet, maxRow: number): { periods: BasePeriod[]; secondary: { col: number; day: string }[]; headerRow: number; lastHeaderRow: number } | null {
+  const ids = [...s.rows.keys()].sort((a, b) => a - b).filter(r => r <= maxRow);
+  let headerRow = 0, dates: { col: number; day: string }[] = [];
+  for (const r of ids) {
+    const d = dateCells(s, r);
+    if (d.length >= 2) { headerRow = r; dates = d; break; }
+  }
+  if (!headerRow) return null;
+
+  // A second date row just below is either the period END row (vertical layout) or
+  // extra date ranges inside the period columns (horizontal layout).
+  let secondary: { col: number; day: string }[] = [];
+  let secondaryRow = 0, matches = 0;
+  for (const r of [headerRow + 1, headerRow + 2, headerRow + 3]) {
+    if (r > maxRow) break;
+    const d = dateCells(s, r);
+    if (!d.length) continue;
+    const cols = new Set(d.map(x => x.col));
+    const m = dates.filter(x => cols.has(x.col)).length;
+    if (m > matches) { matches = m; secondary = d; secondaryRow = r; }
+  }
+  const vertical = !!secondaryRow && matches >= 2 && matches >= Math.ceil(dates.length * 0.6);
+  const secondaryRowRef = secondaryRow;
+
+  if (vertical) {
+    const periods: BasePeriod[] = dates.map(x => {
+      const end = secondary.find(y => y.col === x.col)?.day ?? x.day;
+      return {
+        from: x.day, to: end,
+        header_cells: [a1(x.col, headerRow), a1(x.col, secondaryRowRef)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: x.col, endCol: x.col,
+      };
+    });
+    return { periods, secondary: [], headerRow, lastHeaderRow: secondaryRowRef };
+  }
+
+  const periods: BasePeriod[] = [];
+  let i = 0;
+  while (i < dates.length) {
+    const start = dates[i]!;
+    const next = dates[i + 1];
+    if (!next) break;
+    if (next.col === start.col + 1) {
+      periods.push({
+        from: start.day, to: next.day,
+        header_cells: [a1(start.col, headerRow), a1(next.col, headerRow)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: next.col,
+      });
+      i += 2;
+      continue;
+    }
+    // A gap: a date in the row below ends this period (e.g. sungate D3 / D4:E4).
+    const inside = secondary.filter(y => y.col >= start.col && y.col < next.col);
+    if (inside.length) {
+      const end = inside[inside.length - 1]!;
+      periods.push({
+        from: start.day, to: end.day,
+        header_cells: [a1(start.col, headerRow), a1(end.col, secondaryRowRef)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: end.col,
+      });
+      i += 1;
+    } else {
+      periods.push({
+        from: start.day, to: next.day,
+        header_cells: [a1(start.col, headerRow), a1(next.col, headerRow)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: next.col,
+      });
+      i += 2;
+    }
+  }
+
+  // Extra ranges: a row below whose date pair starts on a period's start column.
+  for (let k = 0; k + 1 < secondary.length; k += 2) {
+    const from = secondary[k]!, to = secondary[k + 1]!;
+    const target = periods.find(p => p.startCol === from.col);
+    if (!target) continue;
+    if (target.extra_ranges.some(x => x.from === from.day && x.to === to.day)) continue;
+    target.extra_ranges.push({
+      from: from.day, to: to.day,
+      header_cells: [a1(from.col, secondaryRowRef), a1(to.col, secondaryRowRef)],
+    });
+  }
+  return { periods, secondary, headerRow, lastHeaderRow: secondaryRowRef || headerRow };
+}
+
+function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
+  const ids = [...s.rows.keys()].sort((a, b) => a - b);
+  let name = "", region = "", concept = "", currency = "", market = "";
+  const label = (re: RegExp): string => {
+    for (const r of ids) {
+      if (r >= headerRow) continue;
+      const a = cell(s, r, 1);
+      if (re.test(a)) { const v = cell(s, r, 2) || cell(s, r, 3) || cell(s, r, 5); if (v) return v; }
+    }
+    return "";
+  };
+  name = label(/^hotel\s*name/i);
+  region = label(/^region/i);
+  const conceptLabel = label(/^concept|^konsept/i);
+  const currencyLabel = label(/^currency|^para birimi|^döviz|^doviz/i);
+
+  // Hotel name fallback: the longest text cell in the first three rows.
+  if (!name) {
+    let best = "";
+    for (const r of ids.filter(r => r <= 3)) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        if (/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(v) && v.length > best.length) best = v;
+      }
+    }
+    name = best;
+  }
+  // Concept fallback: the most descriptive cell naming the board concept.
+  if (!conceptLabel) {
+    for (const r of ids) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        const u = v.toUpperCase();
+        if (/ALL\s*(EXCLUSIVE\s*)?ALL\s*INCLUSIVE|ULTRA\s*(ALL\s*INCLUSIVE|HERŞEY|HERSEY)|^UAI$/.test(u) && v.length <= 80 && v.length > concept.length) concept = v;
+      }
+    }
+  } else concept = conceptLabel;
+
+  // Currency: a label wins, else any Euro marker in the sheet (granada prices in EUR).
+  if (currencyLabel) currency = currencyOf(currencyLabel);
+  if (!currency) {
+    for (const r of ids) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        if (/€|\bEUR\b|\bEURO\b/i.test(v)) { currency = "EUR"; break; }
+      }
+      if (currency) break;
+    }
+  }
+
+  // Markets: the row(s) naming the market list.
+  const included: string[] = [], excluded: string[] = [];
+  for (const r of ids) {
+    const row = s.rows.get(r);
+    if (!row) continue;
+    for (const [c, v] of row) {
+      if (!/PAZAR|MARKET/i.test(v)) continue;
+      if (!included.includes(v)) included.push(v);
+      const nxt = row.get(c + 1);
+      if (nxt && !included.includes(nxt)) included.push(nxt);
+      if (/HARİÇ|HARIC|EXCLUDED?/i.test(v)) excluded.push(v);
+    }
+  }
+  // A market is a short value, never a section label ("HARİÇ PAZARLAR:") or a heading sentence.
+  const isMarketValue = (v: string) => {
+    const t = v.trim();
+    return t.length > 0 && t.length <= 60 && !/[:：]$/.test(t) && !/HARİÇ|HARIC|EXCLUDED?|EXCEPT/i.test(t)
+      && !/^(tek\s+yetkili|yetkili|pazarlar?|markets?)\b/i.test(t);
+  };
+  if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v) && isMarketValue(v)) ?? "";
+
+  const promotions: { text: string; source: GridSource }[] = [];
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (c > 3 || v.length > 300) continue;
+      if (/PROMOTION|DISCOUNT|İNDİRİM|INDIRIM|ERKEN REZERVASYON|EARLY BOOKING|^EB\d|KICKBACK|TURBO BONUS|28\.02/i.test(v)) {
+        if (!promotions.some(p => p.text === v)) promotions.push({ text: v, source: { sheet: s.name, cell: a1(c, r) } });
+      }
+    }
+  }
+
+  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim(), currency, market, promotions, markets: { included, excluded } };
+}
+
+function readSheet(s: Sheet): ContractHotel | null {
+  const maxRow = Math.max(0, ...s.rows.keys());
+  const found = findPeriods(s, maxRow);
+  if (!found || !found.periods.length) return null;
+  const ids = [...s.rows.keys()].sort((a, b) => a - b);
+  const base = found.periods;
+
+  // Release / minimum stay rows, keyed by each period's start column. Allotment is per room.
+  for (const r of ids) {
+    if (r <= found.lastHeaderRow) continue;
+    const label = labelAt(s, r);
+    if (!label) continue;
+    const u = label.toUpperCase();
+    if (/RELEASE|OPSİYON|OPSIYON/i.test(u)) {
+      base.forEach(p => { const n = numberAt(s, r, p.startCol); if (n !== null) p.release_days = Math.trunc(n); });
+    } else if (/MINIMUM?\s*(STAY|KONAKLAMA)|^MIN STAY\b/i.test(u)) {
+      base.forEach(p => { const n = numberAt(s, r, p.startCol); if (n !== null) p.min_stay = Math.trunc(n); });
+    }
+  }
+
+  // Room header rows: a name row whose next label row is an occupancy / allotment row.
+  const headers: number[] = [];
+  for (const r of ids) {
+    if (r <= found.lastHeaderRow) continue;
+    const label = labelAt(s, r);
+    if (!label || isStructural(label) || isOccupancy(label)) continue;
+    let next: string | null = null;
+    for (const r2 of [r + 1, r + 2, r + 3]) {
+      const l2 = labelAt(s, r2);
+      if (l2) { next = l2; break; }
+    }
+    if (next && (isOccupancy(next) || /^ALLOTMENT\b/i.test(next))) headers.push(r);
+  }
+  if (!headers.length) return null;
+  const lastRoomRow = headers[headers.length - 1]!;
+
+  // Parse CLOSED_DAYS notes to extract date ranges before creating rooms
+  const closedDateRanges: Array<{ from: string; to: string }> = [];
+  const closedDaysCells = new Set<string>();
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) {
+        // Parse date range from the message, e.g., "10.01.2022-10.02.2022"
+        const dateMatch = /(\d{1,2}[./\-]\d{1,2}[./\-]\d{4})[\s-]+(\d{1,2}[./\-]\d{1,2}[./\-]\d{4})/.exec(v);
+        if (dateMatch && dateMatch[1] && dateMatch[2]) {
+          const from = asDate(dateMatch[1].replace(/\./g, "/")) ?? asDate(dateMatch[1].replace(/\-/g, "/"));
+          const to = asDate(dateMatch[2].replace(/\./g, "/")) ?? asDate(dateMatch[2].replace(/\-/g, "/"));
+          if (from && to) {
+            closedDateRanges.push({ from, to });
+            closedDaysCells.add(a1(c, r));
+          }
+        }
+      }
+    }
+  }
+
+  const rooms: ContractRoom[] = [];
+  const unread: (GridSource & { value: string })[] = [];
+  const questions: (GridSource & { code: string; message: string })[] = [];
+  const qSeen = new Set<string>();
+  const addQuestion = (cellRef: string, code: string, message: string) => {
+    if (qSeen.has(cellRef + code)) return;
+    qSeen.add(cellRef + code);
+    questions.push({ sheet: s.name, cell: cellRef, code, message });
+  };
+
+  headers.forEach((h, idx) => {
+    const end = idx + 1 < headers.length ? headers[idx + 1]! : Math.max(lastRoomRow, ...ids) + 1;
+    const rawName = labelAt(s, h);
+    let maxText: string | null = null;
+    const nl = rawName.split(/\r?\n/);
+    if (nl.length > 1) maxText = nl.slice(1).join(" ").trim() || null;
+    if (!maxText) {
+      for (const [c, v] of s.rows.get(h) ?? []) if (c > 2 && /maximum|max\s+\d/i.test(v)) { maxText = v; break; }
+    }
+    const countMatch = /Nr\.?\s*of\.?\s*(\d+)/i.exec(rawName);
+    const areaMatch = /(\d+)\s*m[²2]/i.exec(rawName);
+    const room: ContractRoom = {
+      name: cleanRoomName(rawName),
+      raw_name: rawName,
+      source: { sheet: s.name, cell: a1(1, h) },
+      count: countMatch ? Number(countMatch[1]) : null,
+      area_m2: areaMatch ? Number(areaMatch[1]) : null,
+      max_text: maxText,
+      capacity: parseCapacity(maxText),
+      sales_status: /ASK\s*&\s*SALE/i.test(rawName) ? "ask_and_sale" : "open",
+      periods: base.map((p, j) => {
+        // Check if this period matches any of the closed date ranges
+        let status: "open" | "closed" | "close_out" | "on_request" | "ask_and_sale" = "open";
+        for (const closedRange of closedDateRanges) {
+          if (p.from === closedRange.from && p.to === closedRange.to) {
+            status = "closed";
+            break;
+          }
+        }
+        return {
+          from: p.from, to: p.to, header_cells: [...p.header_cells],
+          extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })),
+          release_days: p.release_days, min_stay: p.min_stay,
+          allotment: null,
+          status,
+          prices: status === "closed" ? {} : {} as Record<string, GridPrice>,
+        };
+      }),
+    };
+
+    const readPrices = (r: number, slug: string) => {
+      for (let j = 0; j < room.periods.length; j++) {
+        const p = base[j]!;
+        const target = room.periods[j]!;
+        for (let c = p.startCol; c <= p.endCol; c++) {
+          const raw = cell(s, r, c);
+          if (!raw) continue;
+          const n = numberAt(s, r, c);
+          // A closure is evidence from the workbook, not the numerical value of a rate.
+          if (target.status === "closed") continue;
+          if (isCloseOut(raw)) { target.status = "close_out"; target.prices = {}; continue; }
+          if (isOnRequest(raw)) { target.status = "on_request"; target.prices = {}; continue; }
+          if (n === null) {
+            if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
+            continue;
+          }
+          if (target.status === "close_out" || target.status === "on_request") continue;
+          const key = `${slug}:${colName(c)}`;
+          target.prices[target.prices[key] ? `${key}:${r}` : key] = { sheet: s.name, cell: a1(c, r), amount: round2(raw), label: labelAt(s, r) };
+        }
+      }
+    };
+
+    // Some files put the first price line on the room-name row itself. Serenity marks that line
+    // "(P.P)" (per person) and its "Double" row is 2× the cell, so the slug decides the doubling.
+    readPrices(h, /\(P\.?P\.?\)/i.test(rawName) ? "PP" : "ROOM");
+
+    for (let r = h + 1; r < end; r++) {
+      const label = labelAt(s, r);
+      if (!label) continue;
+      if (/^ALLOTMENT\b/i.test(label)) {
+        for (let j = 0; j < room.periods.length; j++) {
+          const p = base[j]!;
+          const n = numberAt(s, r, p.startCol);
+          if (n !== null) room.periods[j]!.allotment = { sheet: s.name, cell: a1(p.startCol, r), amount: round2(cell(s, r, p.startCol)) };
+        }
+        continue;
+      }
+      if (!isOccupancy(label)) continue;
+      const slug = label.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48) || "OCC";
+      readPrices(r, slug);
+    }
+    rooms.push(room);
+  });
+
+  // Period-less KONTENJAN numbers are questions, never an allotment.
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (!/KONTENJAN/i.test(v)) continue;
+      for (const [c2, v2] of s.rows.get(r) ?? []) {
+        if (c2 === c) continue;
+        const n = numberAt(s, r, c2);
+        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`);
+      }
+    }
+  }
+  // Add CLOSED_DAYS questions only for notes that couldn't be parsed (no date range extracted)
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) {
+        const cellRef = a1(c, r);
+        if (!closedDaysCells.has(cellRef)) {
+          addQuestion(cellRef, "CLOSED_DAYS", v.slice(0, 200));
+        }
+      }
+    }
+  }
+
+  const identity = hotelIdentity(s, base, found.headerRow);
+
+  const not_in_contract: string[] = [];
+  if (!base.some(p => p.min_stay !== null)) not_in_contract.push("min_stay");
+  if (!identity.currency) not_in_contract.push("currency");
+  if (!identity.promotions.some(p => /EARLY BOOKING|ERKEN REZERVASYON|^EB\d/i.test(p.text))) {
+    not_in_contract.push("early_booking");
+    addQuestion(a1(1, found.headerRow), "EARLY_BOOKING_MISSING", "EB / early booking is referenced but missing from the contract");
+  }
+  // Payment terms: a bare "Payment" label with no value means the contract omits them.
+  let paymentLabelEmpty = false, paymentSeen = false;
+  for (const r of ids) {
+    const a = cell(s, r, 1) || cell(s, r, 2);
+    if (/^PAYMENT\b|^ÖDEME\b/i.test(a)) { const valueCol = cell(s, r, 1) ? 2 : 3; paymentSeen = true; if (!cell(s, r, valueCol)) paymentLabelEmpty = true; }
+  }
+  if (paymentLabelEmpty) not_in_contract.push("payment_terms");
+  if (!paymentSeen) {
+    const hasText = ids.some(r => [...(s.rows.get(r) ?? [])].some(([, v]) => /payment|ödeme/i.test(v) && v.length > 10));
+    if (!hasText) not_in_contract.push("payment_terms");
+  }
+
+  return {
+    name: identity.name, region: identity.region, concept: identity.concept,
+    currency: identity.currency, market: identity.market, sheet: s.name,
+    periods: base.map(p => ({ from: p.from, to: p.to, header_cells: [...p.header_cells], extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })) })),
+    rooms, promotions: identity.promotions, markets: identity.markets,
+    payment_terms: [], cancellation_terms: [], no_show: [],
+    not_in_contract,
+    unread: unread.map(u => ({ ...u, id: `${u.sheet}!${u.cell}`, text: u.value, resolution: null })),
+    questions: questions.map(q => ({
+      ...q, id: `${q.sheet}!${q.cell}!${q.code}`, answerType: questionAnswerType(q.code),
+      hotel: identity.name, room: null,
+    })),
+  };
+}
+
+export function readContract(file: Buffer): ContractFile {
+  const hotels: ContractHotel[] = [];
+  const skipped: { sheet: string; reason: string }[] = [];
+  const warnings: GridWarning[] = [];
+  for (const sheet of parseSheets(file)) {
+    const hotel = readSheet(sheet);
+    if (hotel) hotels.push(hotel);
+  }
+  return { hotels, skipped, warnings };
+}
+
+/** S1.36: the contract reader's price keys name a column ("DBL:C"), the plan wants an occupancy
+ *  key ("dbl"), so one slug is folded to its occupancy name. Unknown labels keep their slug. */
+const occupantKey = (slug: string): string => {
+  const v = slug.replace(/_+/g, " ").trim();
+  if (v === "ROOM") return "room";
+  if (/^(?:DBL|DOUBLE)(?: ROOM)?$/.test(v)) return "dbl";
+  if (/^(?:SGL|SINGLE|SNG)(?: ROOM)?$/.test(v)) return "sgl";
+  if (/^TRIPLE ROOM$/.test(v)) return "pax3";
+  // A unit's rate is the price of the whole unit for its minimum occupancy, not a 3-adult room
+  // price: it keeps its own key so it can serve as the base price, never as a "TRIPLE ROOM" line.
+  const unit = /^(\d+) ADULTS?(?: MINIMUM)?(?: UNITE| UNIT)(?: P.*)?$/.exec(v);
+  if (unit) return `unit${unit[1]}`;
+  if (/^PER PERSON IN (?:UNITE|UNIT)(?: RATE)?$/.test(v)) return "pp_unit";
+  // The per-person-in-double cell is the room price ÷ 2. A 24-char label cap can cut "ROOM" to "ROO".
+  if (/^(?:P ?P|PER PERSON)(?: IN (?:DBL|DOUBLE)(?: ROO?M?)?(?: PP)?)?$/.test(v)) return "pp_dbl";
+  if (/^(?:DBL|DOUBLE) EX_? ?BED$/.test(v)) return "dbl_exb";
+  const pax = /^([234]) (?:PAX|AD|ADL)$/.exec(v);
+  if (pax) return "pax" + pax[1];
+  const family = /^(\d+) (?:AD|ADL|ADULT) \+ (\d+) (?:CHD|CHILD)$/.exec(v);
+  if (family) return "adl" + family[1] + "_chd_" + family[2];
+  return slug.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+};
+
+/** S1.36 -> S1.35 adapter: the contract's own rooms and prices become the grid the plan builder
+ *  already uses, so one importer serves every format. Nothing is defaulted: a period without a
+ *  price is left out instead of invented. */
+export function contractToGrid(file: ContractFile): GridPreview {
+  const warnings: GridWarning[] = [...file.warnings];
+  const name = (s: string) => (s.split(/\s{3,}|\r?\n/)[0] ?? s).replace(/\s+/g, " ").trim().slice(0, 200);
+  const hotels: GridHotel[] = file.hotels.map((h) => {
+    const asked: GridQuestion[] = [];
+    const roomsWithMissingDouble: Set<string> = new Set();
+    const rooms = h.rooms.map((r) => {
+        const priceCells = r.periods.flatMap(period => Object.entries(period.prices).flatMap(([key, price]) =>
+          [period, ...period.extra_ranges].map(({ from, to }) => ({ from, to,
+            combination: { label: price.label || key.split(":")[0] || "" }, amount: price.amount.toFixed(2),
+            currency: h.currency, source: { sheet: price.sheet, cell: price.cell },
+          }))));
+        const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
+        if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
+        const pendingDoublePrices: NonNullable<GridRoom["pendingDoublePrices"]> = [];
+        const periods = priced.flatMap((p) => {
+          const words: Record<string, number> = {};
+          for (const [cellKey, price] of Object.entries(p.prices)) {
+            const k = occupantKey(cellKey.split(":")[0] ?? "");
+            if (words[k] === undefined) words[k] = price.amount;
+            // A unit's minimum-occupancy rate is also the price for that many adults.
+            const unit = /^unit(\d+)$/.exec(k);
+            if (unit && words[`pax${unit[1]}`] === undefined) words[`pax${unit[1]}`] = price.amount;
+          }
+          const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
+          const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
+            .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
+          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
+          const period: GridPeriod = {
+            from: p.from, to: p.to, extra_ranges: p.extra_ranges.map(x => ({ from: x.from, to: x.to })),
+            min_stay: p.min_stay, release_days: p.release_days,
+            allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
+            prices: words,
+          };
+          if (dbl !== undefined) return [{ ...period, prices: { ...words, dbl } }];
+          // An unanswered period is kept with its exact question, never published as a rate.
+          const cell = r.source.cell;
+          const id = `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE!${p.from}..${p.to}`;
+          asked.push({ sheet: r.source.sheet, cell, id, code: "MISSING_DOUBLE_PRICE",
+            message: `${r.name}: no two-adult price for ${p.from}..${p.to}`,
+            answerType: "number", hotel: h.name, room: r.name, from: p.from, to: p.to });
+          pendingDoublePrices.push({ questionId: id, period });
+          roomsWithMissingDouble.add(r.name);
+          return [];
+        });
+        return { name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
+          periods, pendingDoublePrices, priceCells, header: { roomCount: r.count, size: r.area_m2, source: r.source } };
+    });
+    return {
+      name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
+      notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
+      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0 || roomsWithMissingDouble.has(r.name)),
+    };
+  });
+  // A hotel whose rooms all failed to price still keeps its questions: the import must stay open
+  // until they are answered, so it cannot be dropped with the unpriced rooms.
+  return { hotels: hotels.filter((h) => h.rooms.some((r) => r.periods.length > 0) || (h.questions ?? []).length > 0), skipped: file.skipped, warnings };
 }
