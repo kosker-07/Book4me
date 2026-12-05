@@ -29,7 +29,7 @@ export async function loadAgent(db: Db, id: PlatformAgentId) {
 export async function runPlatformAgent(
   db: Db,
   id: PlatformAgentId,
-  input: { trigger: string; prompt: string },
+  input: { trigger: string; prompt: string; actor?: { sub: string; role: string; agencyId: string | null } },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
   // The override is a test seam; it bypasses the data-class filter, so production must never use it.
@@ -62,7 +62,7 @@ export async function runPlatformAgent(
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
     return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, {
-      tenantId: null, trigger: input.trigger, prompt: input.prompt,
+      tenantId: null, trigger: input.trigger, prompt: input.prompt, ...(input.actor ? { actor: input.actor } : {}),
     });
   } finally {
     if (routed) await routed.record(runId).catch(() => {});

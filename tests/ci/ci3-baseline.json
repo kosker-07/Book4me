@@ -2290,5 +2290,57 @@
     "  return \"tenant-commercial\";"
    ]
   ]
+ },
+ {
+  "id": "M327",
+  "what": "Stored export file loses its owner binding: any signed-in user who guesses the link token downloads another user's report",
+  "expect": [
+   "S1-119c the link opens for the asking user only"
+  ],
+  "tests": [
+   "tests/server/atlas-export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/export-files.ts",
+    "  if (!row || row.user_id !== userId) throw httpError(404, \"NOT_FOUND\");",
+    "  if (!row) throw httpError(404, \"NOT_FOUND\");"
+   ]
+  ]
+ },
+ {
+  "id": "M328",
+  "what": "Assistant report tool drops the role gate: a sub agency asks for the operator audit report and gets a file",
+  "expect": [
+   "S1-119a a role without the export right gets the reason, no file, no audit row",
+   "S1-119b a foreign tenant asking for an operator report gets no file"
+  ],
+  "tests": [
+   "tests/server/atlas-export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/export-reports.ts",
+    "  if (!def.roles.includes(scope.role)) throw httpError(403, \"REPORT_FORBIDDEN\");\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M419",
+  "what": "ATLAS export card never reaches the ask response: the runtime drops the files it collected",
+  "expect": [
+   "S1-118d ask response carries the file card"
+  ],
+  "tests": [
+   "tests/server/atlas-export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "return { runId, status, text, approvals, ...(exportCards.length ? { files: exportCards } : {}), ...(reason ? { error: reason } : {}) };",
+    "return { runId, status, text, approvals, ...(reason ? { error: reason } : {}) };"
+   ]
+  ]
  }
 ]
