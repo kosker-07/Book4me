@@ -23,7 +23,7 @@ function watchErrors(page, allowConsole) {
     if (m.type() !== "error" || (allowConsole && allowConsole.test(m.text()))) return;
     errors.push("console: " + m.text());
   });
-  page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
+  page.on("requestfailed", r => errors.push("requestfailed: " + r.method() + " " + new URL(r.url()).pathname + " " + (r.failure()?.errorText ?? "unknown")));
   return errors;
 }
 
@@ -170,10 +170,19 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
+  const importForm = page.getByTestId("import-form");
+  const owner = importForm.getByTestId("import-owner");
+  await owner.waitFor({ state: "visible" });
+  assert.equal((await owner.innerText()).trim(), "Sözleşme sahibi: BED4BOOK");
+  assert.equal(await importForm.locator('[name="ownerAgencyId"]').count(), 0, "no owner override in the form");
   const uploaded = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
   await page.getByTestId("import-file").setInputFiles(uploaded);
-  await page.getByTestId("import-preview-btn").click();
+  const [preview] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview"),
+    page.getByTestId("import-preview-btn").click(),
+  ]);
+  assert.equal(preview.status(), 201);
+  assert.equal(new URL(preview.url()).searchParams.has("ownerAgencyId"), false);
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
   await page.getByTestId("import-confirm").click();
