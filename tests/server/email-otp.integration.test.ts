@@ -281,3 +281,41 @@ test("S1-127 another tenant cannot use the code and the code never reaches the l
   const meta=await pool.query("SELECT coalesce(string_agg(after::text,' '),'') AS a FROM audit_logs WHERE entity_id=$1",[adminId]);
   assert.ok(!meta.rows[0].a.includes(code),"the code must never be written to the audit log");
 });
+
+/** Holds the challenge row so both requests read it as unused and then queue on the consuming UPDATE. */
+const raceOnChallenge=async<T>(userId:string,request:()=>Promise<T>):Promise<T[]>=>{
+  const holder=await pool.connect();
+  let running:Promise<T[]>|undefined;
+  try{
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM email_otp_challenges WHERE user_id=$1 AND used_at IS NULL FOR UPDATE",[userId]);
+    running=Promise.all([request(),request()]);
+    let waiting=0;
+    for(let i=0;i<200&&waiting<2;i++){
+      await new Promise(r=>setTimeout(r,25));
+      waiting=(await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'UPDATE email_otp_challenges SET used_at%'`)).rows[0].n;
+    }
+    assert.equal(waiting,2,"both requests must be waiting on the consuming UPDATE");
+  }finally{
+    await holder.query("ROLLBACK");
+    holder.release();
+  }
+  return running!;
+};
+
+test("S1-127 two concurrent verifies cannot both consume one code", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
+  const {code}=await lastCode(adminEmail);
+  const results=await raceOnChallenge(adminId,()=>post("/api/auth/2fa/email/verify",{challenge,code}));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,401],"a code is single use even under a race");
+});
+
+test("S1-128 two concurrent method switches cannot both consume one code", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
+  const {code}=await lastCode(adminEmail);
+  const results=await raceOnChallenge(adminId,()=>put("/api/auth/2fa/method",{challenge,method:"email",code}));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,401],"a code is single use even under a race");
+});
