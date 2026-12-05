@@ -140,7 +140,7 @@ test("ATLAS chat consent: PostgreSQL race claims only one resume and cancellatio
     const q=await db.query("SELECT action FROM ai_audit WHERE detail->>'requestId'=$1",[id]);
     assert.deepEqual(q.rows,[{action:"atlas.chat_consent.approved"}]);
   }finally{
-    await db.query("DELETE FROM ai_audit WHERE action LIKE 'atlas.chat_consent.%' AND detail->>'actorId'=ANY($1::text[])",[[actor,other]]);
+    // Audit entries are append-only; each synthetic request has its own UUID.
     await db.query("DELETE FROM users WHERE id=ANY($1::uuid[])",[[actor,other]]);
   }
 });
