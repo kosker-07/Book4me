@@ -161,12 +161,18 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const dmcName = "E2E Import DMC " + Date.now();
+  const decoyCompleted = page.waitForEvent("requestfinished", request =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/admin/agencies");
   const created = await page.evaluate(async name => {
     const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return r.status;
+    const raw = await r.text();
+    return { status: r.status, complete: raw.length > 0, body: JSON.parse(raw) };
   }, dmcName);
-  assert.equal(created, 201);
+  assert.equal(created.status, 201);
+  assert.equal(created.complete, true, "decoy create body must arrive before navigation");
+  assert.ok(created.body && typeof created.body === "object");
+  await decoyCompleted;
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
