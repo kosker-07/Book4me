@@ -282,7 +282,6 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
               ELSE '0' END AS buyer_markup_percent,
             CASE WHEN s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent,
-            hc.discount_order::text AS discount_order,
             json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
        FROM effective_agency_sales($1) s
        JOIN agencies buyer ON buyer.id = s.agency_id AND buyer.active
@@ -303,7 +302,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
                              WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)
                                AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
       WHERE s.agency_id = $1 AND s.active
-      GROUP BY rp.id, cur.minor_units, hc.id, hc.discount_order, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
+      GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
 
 /** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
@@ -315,10 +314,7 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
     name: "b4b_load_candidates", text: LOAD_CANDIDATES_SQL,
     values: [agencyId, checkIn, checkOut, rooms, nights]
   });
-  return result.rows.map((r: any) => ({
-    ...r,
-    discount_order: r.discount_order ? JSON.parse(r.discount_order) : null
-  })) as CandidateRow[];
+  return result.rows as CandidateRow[];
 }
 
 /** PERF-FLEX-2 (T1): special offers + nationality rules in ONE named statement, run in parallel with the
