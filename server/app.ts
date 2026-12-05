@@ -887,7 +887,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (night >= eventStart && night <= eventEnd) {
         for (const occ of (occupancies ?? [])) {
-          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board, digits);
         }
       }
     }
@@ -919,7 +919,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = parseMinor(supplementPerNight[i] ?? 0, digits);
+    const suppNet = supplementPerNight[i] ?? 0;
     const suppSell = suppNet === 0 ? 0 : sale.source === "distribution_rule"
       ? priceMarketplaceChain(suppNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits).saleMinor
       : nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
@@ -990,7 +990,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (night >= eventStart && night <= eventEnd) {
         for (const occ of (occupancies ?? [])) {
-          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board, sale.minorUnits);
         }
       }
     }
@@ -1005,7 +1005,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = parseMinor(String(supplementPerNight[i] ?? 0), sale.minorUnits);
+    const suppNet = supplementPerNight[i] ?? 0;
     const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
@@ -1167,11 +1167,9 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
           `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
       const supp = await loadEventSupplements(client, [sale.hotelId], q.checkIn, q.checkOut);
-      const { total: suppTotalMajor, details: suppDetailsMajor } = calculateEventSupplementTotal(
+      const { total: suppTotalMinor, details: suppDetails } = calculateEventSupplementTotal(
         supp, q.checkIn, q.checkOut,
-        q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board);
-      const suppTotalMinor = parseMinor(suppTotalMajor, sale.minorUnits);
-      const suppDetails = suppDetailsMajor.map(d => ({ ...d, amount: parseMinor(d.amount, sale.minorUnits) }));
+        q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board, sale.minorUnits);
       await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, suppTotalMinor, suppDetails, offer);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency')",
         [bookingId, status, req.auth!.sub]);

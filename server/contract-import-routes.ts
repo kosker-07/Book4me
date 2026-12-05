@@ -170,18 +170,20 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     }
     // S1-352: write event supplements from the Excel import, linked to hotels by name
     const eventSupplements = (imp.preview as { eventSupplements?: unknown[] })?.eventSupplements ?? [];
+    const createdEventSupplements: unknown[] = [];
     for (const es of eventSupplements) {
       const e = es as { hotel: string; name: string; eventDate: string; eventDateTo: string | null; isCompulsory: boolean; adultPrice: number; childPrices: Record<string, number>; boardBasis: string[] };
       const hotelRow = (await client.query("SELECT id FROM hotels WHERE owner_agency_id = $1 AND lower(name) = lower($2) LIMIT 1", [imp.owner_agency_id, e.hotel])).rows[0];
-      if (!hotelRow) continue;
+      if (!hotelRow) { skipped.push({ hotel: e.hotel, name: e.name, reason: "UNKNOWN_HOTEL" }); continue; }
       const esId = randomUUID();
       await client.query(
         `INSERT INTO event_supplements(id, hotel_id, name, event_date, event_date_to, is_compulsory, adult_price, child_prices, board_basis)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [esId, hotelRow.id, e.name, e.eventDate, e.eventDateTo ?? null, e.isCompulsory, e.adultPrice, JSON.stringify(e.childPrices), e.boardBasis]);
       await audit(client, req.auth!.sub, imp.owner_agency_id, "event_supplement.created", "event_supplement", esId, { after: { hotelId: hotelRow.id, name: e.name, eventDate: e.eventDate, isCompulsory: e.isCompulsory, adultPrice: e.adultPrice } });
+      createdEventSupplements.push({ id: esId, hotelId: hotelRow.id, name: e.name, eventDate: e.eventDate, isCompulsory: e.isCompulsory, adultPrice: e.adultPrice });
     }
-    const out = { hotels, skipped };
+    const out = { hotels, skipped, eventSupplements: createdEventSupplements };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;

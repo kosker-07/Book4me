@@ -1,5 +1,5 @@
 // S1-352: Event supplement helpers
-import { CandidateNight } from "./pricing";
+import { CandidateNight, parseMinor } from "./pricing";
 import { PoolClient } from "pg";
 
 export interface EventSupplement {
@@ -9,32 +9,33 @@ export interface EventSupplement {
   eventDate: string;
   eventDateTo: string | null;
   isCompulsory: boolean;
-  adultPrice: number;
-  childPrices: Record<string, number>; // age band -> price
+  adultPrice: string; // major-unit decimal string; callers convert via parseMinor with the rate's digits
+  childPrices: Record<string, string>; // age band -> major-unit decimal string
   boardBasis: string[];
 }
 
 /** Child age band key format: "min_age_max_age" (e.g., "0_5", "6_11", "12_17") */
-function getChildPrice(childPrices: Record<string, number>, age: number): number {
+function getChildPrice(childPrices: Record<string, string>, age: number): string {
   for (const [band, price] of Object.entries(childPrices)) {
     const parts = band.split("_");
     const min = Number(parts[0]), max = Number(parts[1]);
     if (age >= min && age <= max) return price;
   }
-  return 0;
+  return "0";
 }
 
-/** Calculate total supplement for a room's occupants */
+/** Calculate total supplement for a room's occupants, in minor units. */
 export function roomSupplementTotal(
   supp: EventSupplement,
   adults: number,
   childAges: number[],
-  board: string
+  board: string,
+  digits: number
 ): number {
   if (supp.boardBasis.length > 0 && !supp.boardBasis.includes(board)) return 0;
-  let total = supp.adultPrice * adults;
+  let total = parseMinor(supp.adultPrice, digits) * adults;
   for (const age of childAges) {
-    total += getChildPrice(supp.childPrices, age);
+    total += parseMinor(getChildPrice(supp.childPrices, age), digits);
   }
   return total;
 }
@@ -68,8 +69,8 @@ export async function loadEventSupplements(
     return {
       id: row.id, hotelId: row.hotelId, name: row.name, eventDate: row.eventDate, eventDateTo: row.eventDateTo,
       isCompulsory: row.isCompulsory,
-      adultPrice: Number(row.adultPrice ?? 0),
-      childPrices: Object.fromEntries(Object.entries(childPrices).map(([k, v]) => [k, Number(v)])),
+      adultPrice: String(row.adultPrice ?? "0"),
+      childPrices: Object.fromEntries(Object.entries(childPrices).map(([k, v]) => [k, String(v)])),
       boardBasis: Array.isArray(row.boardBasis) ? row.boardBasis as string[] : [],
     };
   });
@@ -85,13 +86,14 @@ export function stayNights(checkIn: string, checkOut: string): string[] {
   return out;
 }
 
-/** Calculate event supplement total for a booking's stay */
+/** Calculate event supplement total for a booking's stay, in minor units. */
 export function calculateEventSupplementTotal(
   supplements: EventSupplement[],
   checkIn: string,
   checkOut: string,
   roomOccupancies: { adults: number; childAges: number[] }[],
-  board: string
+  board: string,
+  digits: number
 ): { total: number; details: Array<{ supplementId: string; name: string; amount: number }> } {
   const stayDates = stayNights(checkIn, checkOut);
   let total = 0;
@@ -104,7 +106,7 @@ export function calculateEventSupplementTotal(
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (date >= eventStart && date <= eventEnd) {
         for (const occ of roomOccupancies) {
-          suppTotal += roomSupplementTotal(supp, occ.adults, occ.childAges, board);
+          suppTotal += roomSupplementTotal(supp, occ.adults, occ.childAges, board, digits);
         }
       }
     }
@@ -122,7 +124,8 @@ export function calculateNightlySupplements(
   nights: CandidateNight[],
   supplements: EventSupplement[],
   roomOccupancies: { adults: number; childAges: number[] }[],
-  board: string
+  board: string,
+  digits: number
 ): number[] {
   return nights.map(night => {
     let suppTotalMinor = 0;
@@ -131,7 +134,7 @@ export function calculateNightlySupplements(
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
       if (night.date >= eventStart && night.date <= eventEnd) {
         for (const occ of roomOccupancies) {
-          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, board, digits);
         }
       }
     }

@@ -576,6 +576,8 @@ function validateEventSupplement(offer: Record<string, any>, isCreate: boolean) 
       if (!/^\d+_\d+$/.test(key)) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "childPrices", detail: "key format" });
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "childPrices", detail: "value" });
     }
+    const maxChildPrice = Math.max(0, ...Object.values(childPrices).map(Number));
+    if (typeof adultPrice === "number" && Number.isFinite(adultPrice) && adultPrice < maxChildPrice) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "adultPrice", detail: "adultPrice below max child band" });
   }
   if (boardBasis !== undefined) {
     if (!Array.isArray(boardBasis) || boardBasis.some(b => typeof b !== "string")) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "boardBasis" });
