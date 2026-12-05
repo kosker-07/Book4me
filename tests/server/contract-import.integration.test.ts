@@ -15,18 +15,26 @@ const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
 
 // A deterministic worksheet with three periods on the same room: unanswered, priced, and closed.
-function doublePriceWorkbook(): Buffer {
+function doublePriceWorkbook(firstDay = "2027-01-01"): Buffer {
+  const date = (offset: number) => new Date(Date.parse(firstDay + "T00:00:00Z") + offset * 86_400_000).toISOString().slice(0, 10);
+  const dot = (offset: number) => date(offset).split("-").reverse().join(".");
   const rows = [
     ["HOTEL NAME", "Exact Period Test Hotel"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
-    ["", "2027-01-01", "2027-01-03", "2027-01-05"],
-    ["", "2027-01-02", "2027-01-04", "2027-01-06"],
-    ["STANDARD DOUBLE", "", "", "", "Maximum accommodation in room: 2 Adults"],
+    ["", date(0), date(2), date(4)],
+    ["", date(1), date(3), date(5)],
+    ["STANDARD DOUBLE", "", "", "", "Maximum accommodation in room: 2 Adults + 1 CHD + 1 infant"],
     ["SINGLE", "75", "90", "1000"], ["DOUBLE", "", "1000", "2000"], ["ALLOTMENT", "3", "3", "3"],
     ["2 Adults + 1 Child (3-11) + 1 Infant (0-2)", "650", "1150", ""],
     ["FAMILY SUITE", "", "", "", "Maximum accommodation in room: 4 Adults + 2 CHD"],
     ["SINGLE", "170", "180", ""], ["DOUBLE", "850", "950", ""], ["ALLOTMENT", "2", "2", ""],
-    ["EB10"], ["HOTEL WILL BE CLOSED 05.01.2027 - 06.01.2027"],
+    ["GRAND SIX SUITE", "", "", "", "Maximum accommodation in room: 6 Adults"],
+    ["4 PAX", "1220", "1250", ""], ["5 PAX", "1320", "1350", ""], ["6 PAX", "1420", "1450", ""], ["ALLOTMENT", "2", "2", ""],
+    ["EB10"], [`HOTEL WILL BE CLOSED ${dot(4)} - ${dot(5)}`],
   ];
+  return workbookFromRows(rows);
+}
+
+function workbookFromRows(rows: string[][]): Buffer {
   const member = (path: string, value: string) => {
     const name = Buffer.from(path), body = Buffer.from(value), header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
@@ -56,7 +64,7 @@ before(async () => {
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
-interface World { dmcA: string; dmcB: string; platformOwner: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
+interface World { dmcA: string; dmcB: string; subA: string; platformOwner: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
 let w: World;
 beforeEach(async () => {
   if (skip) return;
@@ -71,7 +79,7 @@ beforeEach(async () => {
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `imp-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
     t[key] = issueSession({ sub: uid, role, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
   }
-  w = { dmcA, dmcB, platformOwner, t };
+  w = { dmcA, dmcB, subA, platformOwner, t };
 });
 const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms };
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
@@ -365,4 +373,110 @@ test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered
     { day: "2027-01-01", price: "500.25", allotment: 3 }, { day: "2027-01-02", price: "500.25", allotment: 3 },
     { day: "2027-01-03", price: "1000.00", allotment: 3 }, { day: "2027-01-04", price: "1000.00", allotment: 3 },
   ], "answer applies to its exact range; valid 1000 stays, explicitly closed range is not written");
+});
+
+test("S1-378 Excel child and infant age bands return the exact family price through search and booking", { skip }, async () => {
+  const day = (offset: number) => new Date(Date.now() + (30 + offset) * 86_400_000).toISOString().slice(0, 10);
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, doublePriceWorkbook(day(0)));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const answers = (pre.body.questions as { id: string; code: string }[]).map(q => ({ id: q.id, value: q.code === "MISSING_DOUBLE_PRICE" ? "500.25" : "0" }));
+  const confirmed = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, answers });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const hotelId = confirmed.body.hotels[0].hotelId;
+  await pool.query("UPDATE hotels SET status='active' WHERE id=$1", [hotelId]);
+  await pool.query("UPDATE agencies SET platform_fee_percent=0 WHERE id=$1", [w.dmcA]);
+  const rates = (await pool.query(`SELECT p.id, r.name FROM rate_plans p JOIN rooms r ON r.id=p.room_id
+    WHERE r.hotel_id=$1 ORDER BY r.name`, [hotelId])).rows;
+  assert.deepEqual(rates.map((r: { name: string }) => r.name), ["FAMILY SUITE", "GRAND SIX SUITE", "STANDARD DOUBLE"]);
+  for (const rate of rates) {
+    const publication = await call("POST", "/api/admin/publications", w.t.admin,
+      { ratePlanId: rate.id, agencyId: w.subA, markupType: "percent", markupValue: 1 });
+    assert.equal(publication.status, 201, JSON.stringify(publication.body));
+  }
+  // Explicit fixture markup keeps the contract net and displayed sell price distinct.
+  const search = async (ages: number[], offset = 2, flexDays?: number, adults = 2) => {
+    const g = { adults, children: ages.length, childAges: ages };
+    const r = await call("POST", "/api/agency/searches", w.t.subA, { ...g, rooms: 1, roomOccupancies: [g],
+      checkIn: day(offset), checkOut: day(offset + 1), nationalities: ["TR"], ...(flexDays ? { flexDays } : {}) });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+  const pick = (data: any) => data.results.find((r: any) => r.hotel.id === hotelId && r.room.name === "STANDARD DOUBLE");
+  const doubles = await search([]);
+  const roomPrices = (data: any) => Object.fromEntries(data.results
+    .filter((r: any) => r.hotel.id === hotelId).map((r: any) => [r.room.name, [r.total, r.currency]]));
+  assert.deepEqual(roomPrices(doubles), { "FAMILY SUITE": ["959.50", "EUR"], "STANDARD DOUBLE": ["1010.00", "EUR"] });
+  for (const [adults, total] of [[4, "1262.50"], [5, "1363.50"], [6, "1464.50"]] as const)
+    assert.deepEqual(roomPrices(await search([], 2, undefined, adults)), { "GRAND SIX SUITE": [total, "EUR"] });
+  assert.deepEqual(roomPrices(await search([], 2, undefined, 3)), {}, "there is no invented triple or double for the six-person unit");
+  const family = pick(await search([7, 1], 2, 1));
+  assert.deepEqual([family.total, family.currency], ["1161.50", "EUR"]);
+  assert.equal(pick(await search([1, 7])).total, family.total, "child ordering does not change the price");
+  assert.equal(pick(await search([3, 2])).total, family.total, "both inclusive edges are accepted");
+  assert.equal(pick(await search([7, 8])), undefined, "a second older child is not the listed infant");
+  assert.equal(pick(await search([12, 1])), undefined, "a child outside the contract age band is not sold");
+  assert.equal(pick(await search([7, 1], 4)), undefined, "the explicitly closed period is not sold");
+  const booked = await fetch(base + "/api/agency/bookings", { method: "POST", headers: {
+    authorization: "Bearer " + w.t.subA, "content-type": "application/json", "Idempotency-Key": randomUUID(),
+  }, body: JSON.stringify({
+    quoteId: family.quoteId,
+    guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 2, childAges: [7, 1],
+      email: "guest@test.local", phone: "+905551112233", nationality: "TR" },
+    otherGuests: [
+      { firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" },
+      { firstName: "Child", lastName: "Guest", type: "child", age: 7, nationality: "TR" },
+      { firstName: "Infant", lastName: "Guest", type: "child", age: 1, nationality: "TR" },
+    ],
+    operationNote: "Test arrival",
+  }) });
+  const result = await booked.json() as any;
+  assert.equal(booked.status, 201, JSON.stringify(result));
+  assert.deepEqual([result.total, result.payment.currency], ["1161.50", "EUR"]);
+  const night = (await pool.query("SELECT net_price::text, sell_price::text, currency FROM booking_nights WHERE booking_id=$1", [result.id])).rows[0];
+  assert.deepEqual([night.net_price, night.sell_price, night.currency.trim()], ["1150.00", "1161.50", "EUR"]);
+});
+
+test("S1-375/377 Serenity-style stock answers bind the Excel number to the chosen room and period on repeat uploads", { skip }, async () => {
+  const date = (offset: number) => new Date(Date.now() + (40 + offset) * 86_400_000).toISOString().slice(0, 10);
+  const stockFile = (quantity: number) => workbookFromRows([
+    ["HOTEL NAME", "Repeated Stock Example"], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"],
+    ["", date(0), date(2)], ["", date(1), date(3)],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["STANDARD", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "100", "110"],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["GARDEN", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "120", "130"],
+    ["", "", "", "KONTENJAN", String(quantity)],
+    ["SEA VIEW", "", "", "", "Maximum accommodation in room: 2 Adults"], ["DOUBLE", "140", "150"],
+    ["EB10"],
+  ]);
+  for (const quantity of [5, 7]) {
+    const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, stockFile(quantity));
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    const questions = pre.body.questions as { id: string; code: string; answerType: string; room: string; allotment: number }[];
+    assert.deepEqual(questions.map(q => [q.code, q.answerType, q.room, q.allotment]),
+      ["STANDARD", "GARDEN", "SEA VIEW"].map(room => ["ALLOTMENT_WITHOUT_PERIOD", "date_range", room, quantity]));
+    const uri = `/api/contracts/import/${pre.body.importId}`;
+    const blocked = await call("POST", uri + "/confirm", w.t.masterA, terms);
+    assert.equal(blocked.status, 400, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.error, "CONTRACT_UNRESOLVED");
+    const before = await count("SELECT count(*) AS n FROM inventory_daily");
+    const wrong = await call("POST", uri + "/confirm", w.t.masterA, {
+      ...terms, answers: questions.map(q => ({ id: q.id, value: date(4) + ".." + date(5) })),
+    });
+    assert.equal(wrong.status, 400, JSON.stringify(wrong.body));
+    assert.equal(wrong.body.error, "INVALID_ALLOTMENT_RANGE");
+    assert.equal(await count("SELECT count(*) AS n FROM inventory_daily"), before, "invalid date scope writes no inventory");
+    const edited = await call("PATCH", uri + "/resolve", w.t.masterA, {
+      questions: questions.map(q => ({ id: q.id, answer: { from: date(0), to: date(1) } })),
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    const ok = await call("POST", uri + "/confirm", w.t.masterA, terms);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const rows = (await pool.query(`SELECT r.name, d.stay_date::text AS day, d.allotment
+      FROM inventory_daily d JOIN rate_plans p ON p.id=d.rate_plan_id JOIN rooms r ON r.id=p.room_id
+      JOIN contract_rate_plans cp ON cp.rate_plan_id=p.id WHERE cp.contract_id=$1 ORDER BY r.name, d.stay_date`,
+      [ok.body.hotels[0].contractId])).rows;
+    assert.deepEqual(rows, ["GARDEN", "SEA VIEW", "STANDARD"].flatMap(name =>
+      [quantity, quantity, 0, 0].map((allotment, offset) => ({ name, day: date(offset), allotment }))));
+  }
 });

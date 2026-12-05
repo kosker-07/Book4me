@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
+import { contractToGrid, entries, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
 import { validAnswerValue } from "../../server/contract-import-routes";
+import { planHotel } from "../../server/contract-import/plan";
+import { priceForOccupancy } from "../../server/occupancy-pricing";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "contract-formats");
 const cache = new Map<string, ReturnType<typeof parseSheets>>();
@@ -439,5 +441,115 @@ test("S1-376 the combination table preserves every parsed price and its workbook
       (room.priceCells ?? []).map(price => [price.source.sheet, price.source.cell, price.amount, price.from, price.to].join("|")))).sort();
     assert.equal(rendered.length, count, file);
     assert.deepEqual(rendered, expected, file);
+  }
+});
+
+test("S1-378 other room types retain the explicit Excel combination, never an invented double", () => {
+  const cases = [
+    { file: "rixos-sungate-s26.xlsx", room: "GRAND KING SUITE", expected: [[4, [], 689], [5, [], 754], [6, [], 819], [2, [], null]] },
+    { file: "rixos-premium-belek-s26.xlsx", room: "LEGENDARY POOL SUITE SWIM-UP", expected: [[2, [], 735], [3, [], 840], [4, [], 945]] },
+    { file: "serenity-queen-2026.xlsx", room: "Deluxe Garden Room (Unit)", expected: [[1, [7], 208.05], [2, [7], 208.05], [4, [], 259.15]] },
+  ] as const;
+  for (const item of cases) {
+    const hotel = contractToGrid(read(item.file)).hotels[0]!;
+    const room = planHotel(hotel).rooms.find(r => r.name === item.room);
+    assert.ok(room, `${item.file}: ${item.room} is not discarded by a double-only requirement`);
+    for (const [adults, ages, expected] of item.expected)
+      assert.equal(priceForOccupancy(room.occupancy[0], adults, [...ages]), expected, `${item.room}: ${adults}/${ages}`);
+  }
+});
+
+test("S1-378 Sejour's exact two-adult source row wins over the generic room amount", () => {
+  const contract = read("sejour-xanadu-w2122-sample.xlsx");
+  const h = contractToGrid(contract).hotels[0]!;
+  const family = planHotel(h).rooms.find(r => r.name === "MAINBULDING FAMILY ROOM (1 BATHROOM)")!;
+  assert.ok(family.priceCells?.some(p => p.source.cell === "C69" && p.amount === "300.00"), "the generic value is still visible with its own source");
+  assert.ok(family.priceCells?.some(p => p.source.cell === "C70" && p.amount === "600.00"), "the exact adult row is still visible with its own source");
+  assert.equal(priceForOccupancy(family.occupancy[0], 2, []), 600);
+  assert.equal(family.prices[0], "600.00", "nightly base agrees with the exact adult row");
+});
+
+test("S1-374 Rixos capacity comes from the workbook's explicit combination rule, with its source", () => {
+  for (const [file, roomName, ruleCell, expected] of [
+    ["rixos-premium-belek-s26.xlsx", "DELUXE ROOM GARDEN VIEW", "B96", { adults: 3, children: 2, infants: 1 }],
+    ["rixos-sungate-s26.xlsx", "GRAND KING SUITE", "A176", { adults: 6, children: 2, infants: 1 }],
+  ] as const) {
+    const contract = read(file);
+    const room = contractToGrid(contract).hotels[0]!.rooms.find(r => r.name === roomName)!;
+    assert.deepEqual(room.capacity, expected);
+    assert.equal(room.header?.capacityEvidence?.rule.cell, ruleCell);
+    assert.ok(room.header?.capacityEvidence?.priceCells.length);
+    // Removing the contractual authority is not equivalent to setting a guessed capacity.
+    const unverified = structuredClone(contract);
+    delete unverified.hotels[0]!.listedCombinationsSetCapacity;
+    assert.equal(contractToGrid(unverified).hotels[0]!.rooms.find(r => r.name === roomName)!.capacity, null);
+  }
+  const superior = contractToGrid(read("rixos-premium-belek-s26.xlsx")).hotels[0]!.rooms.find(r => r.name === "SUPERIOR SUITE");
+  assert.equal(superior?.capacity, null, "the unclear up-to-pax + child unit remains unresolved");
+});
+
+test("S1-376 Serenity periodless stock questions retain their exact room and cells", () => {
+  const file = "serenity-queen-2026.xlsx";
+  const hotel = read(file).hotels[0]!;
+  const questions = hotel.questions.filter(q => q.code === "ALLOTMENT_WITHOUT_PERIOD");
+  assert.deepEqual(questions.map(q => [q.cell, q.room, sheetCell(file, hotel.sheet, q.cell)]), [
+    ["O6", "Deluxe Room (P.P)", "20"],
+    ["O15", "Deluxe Garden Room (Unit)", "3"],
+    ["O28", "Deluxe Sea View Room (P.P.)", "15"],
+  ]);
+  assert.deepEqual(hotel.rooms.map(r => r.source.cell), ["B7", "B16", "B29"], "room source names the occupied cell");
+  for (const room of hotel.rooms) assert.ok(room.periods.every(p => p.allotment === null), "unassigned stock has never been guessed");
+});
+
+test("S1-378 Serenity Sea View reads the worksheet's literal 02-99 / 11-99 age notation", () => {
+  const hotel = contractToGrid(read("serenity-queen-2026.xlsx")).hotels[0]!;
+  const room = planHotel(hotel).rooms.find(r => r.name === "Deluxe Sea View Room (P.P.)")!;
+  const prices = room.occupancy[0];
+  assert.equal(priceForOccupancy(prices, 1, [1, 7]), 124.5, "C34: one child in the 00–02.99 band");
+  assert.equal(priceForOccupancy(prices, 1, [7, 11]), 166, "C35: both children in the 03–11.99 band");
+  assert.equal(priceForOccupancy(prices, 1, [7, 12]), null, "12 is outside the 11.99 age band");
+});
+
+test("Serenity periodless stock follows the resolved dates and retains the workbook quantity for each room", () => {
+  const contract = read("serenity-queen-2026.xlsx");
+  const grid = contractToGrid(contract).hotels[0]!;
+  const picks = (grid.questions ?? []).filter(q => q.code === "ALLOTMENT_WITHOUT_PERIOD").map(q => ({
+    roomSource: q.roomSource!, quantity: q.allotment!, from: "2026-03-17", to: "2026-03-31",
+  }));
+  assert.deepEqual(picks.map(q => q.quantity), [20, 3, 15]);
+  const plan = planHotel(grid, new Map(), picks);
+  assert.ok(plan.errors.every(e => e.code !== "INVALID_ALLOTMENT_RANGE"));
+  assert.deepEqual(plan.rooms.map((r, i) => [r.allotments[r.dates.indexOf("2026-03-17")], r.allotments[r.dates.indexOf("2026-04-01")]]),
+    [[20, 0], [3, 0], [15, 0]]);
+  const wrong = planHotel(grid, new Map(), [{ ...picks[0]!, from: "2026-02-30", to: "2026-03-17" }]);
+  assert.ok(wrong.errors.some(e => e.code === "INVALID_ALLOTMENT_RANGE"));
+  assert.ok(wrong.rooms[0]!.allotments.every(v => v === 0));
+});
+
+test("S1-376 each reference format reads a new hotel name without changing its room, price or period rows", () => {
+  const files = ["granada-okurcalar-s26-middle-east.xlsx", "rixos-premium-belek-s26.xlsx",
+    "rixos-sungate-s26.xlsx", "sejour-xanadu-w2122-sample.xlsx", "serenity-queen-2026.xlsx"];
+  for (const [index, file] of files.entries()) {
+    const bytes = readFileSync(join(DIR, file));
+    const before = contractToGrid(readContract(bytes)).hotels[0]!;
+    const old = before.name.replace(/&/g, "&amp;");
+    const desired = `Yeni Deneme Oteli ${index + 1}`;
+    let seen = false;
+    const members = [...entries(bytes)].map(([path, payload]) => {
+      const fileName = Buffer.from(path), raw = payload.toString();
+      const edited = raw.replaceAll(old, desired);
+      if (edited !== raw) seen = true;
+      const data = Buffer.from(edited), record = Buffer.alloc(30);
+      record.writeUInt32LE(0x04034b50, 0); record.writeUInt16LE(20, 4);
+      record.writeUInt32LE(data.length, 18); record.writeUInt32LE(data.length, 22);
+      record.writeUInt16LE(fileName.length, 26);
+      return Buffer.concat([record, fileName, data]);
+    });
+    assert.ok(seen, `${file}: replaced only workbook hotel-name text`);
+    const after = contractToGrid(readContract(Buffer.concat(members))).hotels[0]!;
+    assert.equal(after.name, desired, file);
+    assert.deepEqual(after.rooms, before.rooms, `${file}: rooms, capacity, prices and periods unchanged`);
+    assert.deepEqual(after.questions?.map(q => [q.sheet, q.cell, q.code, q.allotment]),
+      before.questions?.map(q => [q.sheet, q.cell, q.code, q.allotment]), `${file}: the same unresolved cells still need answers`);
   }
 });

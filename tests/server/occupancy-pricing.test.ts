@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOccupancyKey, priceForOccupancy, combinationPrices } from "../../server/occupancy-pricing";
+import { contractOccupancyKey, parseOccupancyKey, priceForOccupancy, combinationPrices } from "../../server/occupancy-pricing";
 import { priceCandidate } from "../../server/pricing";
 
 const crystal = { pp_dbl: 60, dbl: 120, sgl: 90, dbl_exb: 162, child_1_adl_1_chd_2_11_99: 90, child_1_adl_2_chd_2_11_99: 120, child_2_adl_1_chd_2_11_99: 120, child_2_adl_2_chd_2_11_99: 150 };
@@ -66,4 +66,24 @@ test("O5 combination prices follow the currency's own digits", () => {
   assert.deepEqual(combinationPrices(1999, { dbl: 1, sgl: 0.5 }, 0).prices, { dbl: 1999, sgl: 1000 });
   // KWD has 3 decimals: 1.999 × 1.5 = 2.9985 → 2.999.
   assert.deepEqual(combinationPrices(1999, { dbl: 1, pax3: 1.5 }, 3).prices, { dbl: 1.999, pax3: 2.999 });
+});
+
+test("S1-378 literal family bands keep child and infant capacity separate", () => {
+  const family = contractOccupancyKey("2 Adults + 1 Child (3-11) + 1 Infant (0-2)");
+  assert.ok(family);
+  assert.deepEqual(parseOccupancyKey(family), { adults: 2, children: 2, ranges: [[3, 11], [0, 2]], infants: 1 });
+  const capacity = { maxChildren: 1, maxInfants: 1 };
+  const prices = { dbl: 1000, [family]: 1150 };
+  for (const ages of [[7, 1], [1, 7], [0, 11], [3, 2]]) assert.equal(priceForOccupancy(prices, 2, ages, capacity), 1150);
+  for (const ages of [[7], [7, 8], [1, 12], [7, 1, 2]]) assert.equal(priceForOccupancy(prices, 2, ages, capacity), null);
+  assert.equal(priceForOccupancy(prices, 2, [7, 1], { maxChildren: 2, maxInfants: 0 }), null);
+  assert.equal(priceForOccupancy(prices, 2, [7, 1], { maxChildren: 0, maxInfants: 2 }), null);
+  assert.equal(priceForOccupancy(prices, 2, [], capacity), 1000);
+  const ambiguous = contractOccupancyKey("2 ADL + 1 CHD (0-11,99) + 1 INF (0-2,99)");
+  assert.ok(ambiguous);
+  assert.equal(priceForOccupancy({ ...prices, [ambiguous]: 1200 }, 2, [7, 1], capacity), null, "conflicting listed rates are not chosen by row order");
+  for (const label of ["2 ADL + 1 CHD", "1 Adl + 3 Chd ( 0-11,99 )( 3-11,99 )"]) assert.equal(contractOccupancyKey(label), null);
+  const listed = contractOccupancyKey("2 Adl + 1 Chd ( 0-11,99 ) +1 Inf (0-2,99)");
+  assert.ok(listed);
+  assert.deepEqual(parseOccupancyKey(listed)?.ranges, [[0, 11.99], [0, 2.99]]);
 });

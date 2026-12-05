@@ -1,7 +1,7 @@
 // Search spec §3.2 / SRCH-3.2-flex: optional flexDays window on POST /api/agency/searches.
 // The requested dates price exactly as before; every shift -N..+N with the same number of nights goes through
 // this same row -> offer chain, so eligibility, min/release/max stay and markup cannot drift between dates.
-import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
+import { priceForOccupancy, OccupancyPrices, type OccupancyCapacity } from "./occupancy-pricing";
 import { Candidate, chooseWinners, formatMinor, parseMinor, priceCandidate, priceMarketplaceChain, PricedOffer } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule } from "./eligibility";
 import { applyOfferToNet, bestOffer, SpecialOffer } from "./special-offer-pricing";
@@ -11,7 +11,7 @@ export interface CandidateRow {
   rate_plan_id: string; board_name: string; currency: string; minor_units: number;
   cancellation_policy: unknown; payment_terms: unknown; sales_conditions: unknown;
   contract_id: string; contract_max_stay_nights: number | null;
-  room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
+  room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number; max_infants?: number;
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
   amenities: unknown;
   markup_type: "percent" | "fixed"; markup_value: string;
@@ -39,11 +39,11 @@ export function stayRestriction(arrival: { min?: number | null; rel?: number | n
 }
 
 /** Per-room nets for a night priced by occupancy; null when any room's occupancy is not priced. */
-export function roomNets(occ: OccupancyPrices | null | undefined, rooms: RoomOcc[] | null | undefined): number[] | null | undefined {
-  if (!occ) return undefined;                       // classic: one room price for every occupancy
+export function roomNets(occ: OccupancyPrices | null | undefined, rooms: RoomOcc[] | null | undefined, capacity?: OccupancyCapacity): number[] | null | undefined {
+  if (!occ) return capacity && rooms?.some(r => (r.children ?? r.childAges?.length ?? 0) > capacity.maxChildren) ? null : undefined;
   if (!rooms || !rooms.length) return null;
   const out: number[] = [];
-  for (const r of rooms) { const v = priceForOccupancy(occ, r.adults, Array.isArray(r.childAges) ? r.childAges : []); if (v === null) return null; out.push(v); }
+  for (const r of rooms) { const v = priceForOccupancy(occ, r.adults, Array.isArray(r.childAges) ? r.childAges : [], capacity); if (v === null) return null; out.push(v); }
   return out;
 }
 
@@ -59,8 +59,9 @@ export function locationWinners(winners: PricedOffer[], byRatePlan: Map<string, 
   return q ? winners.filter(w => matchesLocation(byRatePlan.get(w.ratePlanId)!, q)) : winners;
 }
 
-export function fitsOccupancy(row: { max_adults: number; max_children: number }, occupancies: RoomOcc[]) {
-  return occupancies.every(room => room.adults <= row.max_adults && (room.children ?? 0) <= row.max_children);
+export function fitsOccupancy(row: { max_adults: number; max_children: number; max_infants?: number }, occupancies: RoomOcc[]) {
+  // A prefilter only: the actual matched nightly row must separately fit children and infants.
+  return occupancies.every(room => room.adults <= row.max_adults && (room.children ?? 0) <= row.max_children + (row.max_infants ?? 0));
 }
 
 export const toCandidate = (row: CandidateRow): Candidate => ({
@@ -98,7 +99,8 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
     .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights) === null)
     .flatMap(r => {
       const candidate = toCandidate(r);
-      const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
+      const capacity = { maxChildren: r.max_children, maxInfants: r.max_infants };
+      const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies, capacity));
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
       const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.

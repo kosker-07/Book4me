@@ -242,3 +242,23 @@ test("Q4-T8 a blank second MARKET row keeps the first value", { skip }, async ()
   assert.equal(rules.length, 1);
   assert.equal(String(rules[0].country_code).trim(), "DE");
 });
+
+test("S1-376 the same layout with a different hotel name creates a separate contract", { skip }, async () => {
+  const first = await importWorkbook(w.t.masterA, marketFile("DE", "HOTEL ALFA"));
+  const secondFile = marketFile("DE", "HOTEL BRAVO");
+  const second = await importWorkbook(w.t.masterA, secondFile);
+  assert.equal(first.ok.status, 200, JSON.stringify(first.ok.body));
+  assert.equal(second.ok.status, 200, JSON.stringify(second.ok.body));
+  assert.notEqual(first.pre.body.sha256, second.pre.body.sha256);
+  assert.notEqual(first.ok.body.hotels[0].hotelId, second.ok.body.hotels[0].hotelId);
+  assert.notEqual(first.ok.body.hotels[0].contractId, second.ok.body.hotels[0].contractId);
+  const saved = (await pool.query(`SELECT h.name, r.name AS room, i.price::text AS price FROM hotels h
+    JOIN rooms r ON r.hotel_id=h.id JOIN rate_plans p ON p.room_id=r.id
+    JOIN inventory_daily i ON i.rate_plan_id=p.id WHERE i.stay_date='2026-12-01' ORDER BY h.name`)).rows;
+  assert.deepEqual(saved, [
+    { name: "HOTEL ALFA", room: "STANDARD ROOM", price: "100.00" },
+    { name: "HOTEL BRAVO", room: "STANDARD ROOM", price: "100.00" },
+  ]);
+  const duplicate = await call("POST", "/api/contracts/import/preview", w.t.masterA, secondFile);
+  assert.deepEqual([duplicate.status, duplicate.body.error], [409, "DUPLICATE_IMPORT"]);
+});
