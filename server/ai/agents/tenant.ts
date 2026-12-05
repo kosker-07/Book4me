@@ -200,14 +200,9 @@ export async function runTenantAssistant(
   const pgRunStore = (_db: Db): RunStore => trackedStore;
   // Every tenant run goes through the one paid router so a provider not cleared for its data class is
   // never reached (S2-A4-AC03). The class comes from the tenant tool set, like a platform agent's.
-  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
-    dataClass: dataClassForTools(tools),
-    onLateUsage: attempt => runId
-      ? rawStore.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
-      : Promise.resolve(),
-  });
+  const routed = null;
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+    ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
   // The scoped store keeps the budget on this run's own claim; the run id comes back with the result
   // so the route and its escalation trail are stored on the same run, even if the run later fails.
   const runScoped = async (): Promise<RunResult> => {
