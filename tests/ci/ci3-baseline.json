@@ -2166,6 +2166,24 @@
     "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language,\n               email: row.email, name: row.full_name ?? null });",
     "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language });"
    ]
+   ]
+  },
+ {
+  "id": "M403",
+  "what": "Widen booking number regex to bare B- prefix so real B4B- references never match",
+  "expect": [
+   "S1-186a",
+   "S1-186h"
+  ],
+  "tests": [
+   "tests/server/crm4b-complaint-mail.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/complaint-mail.ts",
+    "const BOOKING_NO_RE = /\\bB4B-\\d{8}\\b/i;",
+    "const BOOKING_NO_RE = /\\bB-\\d{8}\\b/i;"
+   ]
   ]
  },
  {

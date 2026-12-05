@@ -5,7 +5,9 @@ import { recordOwnerNotification } from "../ai/owner-notify";
 import { queuePlatformInbox } from "../ai/jobs";
 import { functionForAddress } from "./addresses";
 import { fetchReceivedEmail, ReceivedEmail } from "./provider";
+import type { Authentication } from "./provider";
 import type { Db } from "./outbox";
+import { routeComplaintMail, triage } from "../crm/complaint-mail";
 
 const ATTACHMENT_FUNCTIONS = new Set(["contracts", "accounting"]);
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -31,19 +33,38 @@ const defaultDownload = async (url: string): Promise<Buffer> => {
   return Buffer.concat(chunks);
 };
 
+// Authenticated sender signal (S1-186o/p): the provider-computed SPF/DKIM/DMARC result from the
+// Receiving API (body.authentication). Resend documents string statuses ('pass' | 'fail' | 'gray' |
+// 'processing_failed' | 'unknown'); results come from the receiving mail server, so the sender can't
+// forge them. A passing result (spf/dkim/dmarc = 'pass'; DMARC pass implies From alignment) proves the
+// sender. Missing provider result -> fail closed (unverified). The webhook payload and the raw message
+// headers alone do not establish that trust.
+const senderVerifiedFromAuth = (auth: Authentication | undefined): boolean => {
+  if (!auth) return false;
+  return auth.dmarc === "pass";
+};
+
 export async function handleInbound(deps: InboundDeps, tenantId: string | null, event: InboundEvent): Promise<{ stored: boolean; deduplicated: boolean }> {
   const d = event?.data;
   if (event?.type !== "email.received" || !d?.email_id || !d.from || !Array.isArray(d.to) || !d.to[0]) return { stored: false, deduplicated: false };
   const to = String(d.to[0]).toLowerCase();
   const fn = tenantId ? null : functionForAddress(to);
+  const from = String(d.from).slice(0, 320);
+  // S1-186o/p: the webhook payload (Resend email.received) carries no Authentication-Results, so the
+  // authenticated sender signal is established from the fetched email's headers instead. Insert
+  // unverified first; the signal is upgraded after the Receiving API round-trip, before routing.
   const row = (await deps.db.query(
-    `INSERT INTO email_inbox(tenant_id, provider_email_id, message_id, to_address, from_address, subject, function_name)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
-    [tenantId, d.email_id, d.message_id ?? null, to, String(d.from).slice(0, 320), String(d.subject ?? "").slice(0, 500), fn])).rows[0];
+    `INSERT INTO email_inbox(tenant_id, provider_email_id, message_id, to_address, from_address, subject, function_name, sender_verified)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,false) ON CONFLICT DO NOTHING RETURNING id`,
+    [tenantId, d.email_id, d.message_id ?? null, to, from, String(d.subject ?? "").slice(0, 500), fn])).rows[0];
   if (!row) return { stored: true, deduplicated: true };
+  let verified = false;
   try {
     const email = await (deps.fetchEmail ?? fetchReceivedEmail)(deps.apiKey, d.email_id);
-    await deps.db.query("UPDATE email_inbox SET text_body = $2, html = $3, message_id = COALESCE(message_id, $4), body_status = 'fetched' WHERE id = $1", [row.id, email.text, email.html, email.messageId]);
+    // Provider-supported trusted signal: body.authentication (SPF/DKIM/DMARC pass with From alignment)
+    // from the Receiving API response. Fail closed when the provider result is missing.
+    verified = senderVerifiedFromAuth(email.authentication);
+    await deps.db.query("UPDATE email_inbox SET sender_verified = $2, text_body = $3, html = $4, message_id = COALESCE(message_id, $5), body_status = 'fetched' WHERE id = $1", [row.id, verified, email.text, email.html, email.messageId]);
     if (tenantId || (fn && ATTACHMENT_FUNCTIONS.has(fn))) {
       for (const a of email.attachments) {
         if (a.size > MAX_ATTACHMENT_BYTES) continue;
@@ -58,6 +79,18 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
     }
   } catch {
     await deps.db.query("UPDATE email_inbox SET body_status = 'failed' WHERE id = $1", [row.id]);
+  }
+  // S1-186: a complaint to a tenant inbox or the platform support/reservations mailbox becomes a case on the
+  // right booking, or lands on triage. Routing must never fail the webhook: the mail is already stored.
+  if (tenantId || fn === "support" || fn === "reservations") {
+    try {
+      await routeComplaintMail(deps.db, row.id, tenantId ?? null);
+    } catch (e) {
+      console.error("complaint-mail routing failed", row.id, (e as Error).message);
+      // A routing failure must never fail the webhook: record it on triage as a routing_error when
+      // possible, but never let the triage write itself propagate.
+      try { await triage(deps.db, row.id, "routing_error", [], row.from_address, verified); } catch { /* best effort */ }
+    }
   }
   if (tenantId === null && fn === "security") {
     await recordOwnerNotification(deps.db,"security-email:"+row.id,{kind:"alert",function:"security"},
