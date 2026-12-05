@@ -561,3 +561,152 @@ test("S2-A4-T05j the deliberate key/model override is refused outside a test env
     if (saved.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.nodeEnv;
   }
 });
+
+// --- #1656 AI-ROUTER-2c: the tenant assistant goes through the paid router too (S2-A4-AC03) -----------
+
+async function seedAssistantTenant(label: string): Promise<string> {
+  const pkg = randomUUID();
+  const dmc = randomUUID();
+  await db.query("INSERT INTO packages(id,name) VALUES($1,$2)", [pkg, "DMC AI " + label]);
+  await db.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'agent',true)", [pkg]);
+  await db.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','agent'),('sub_agency','agent') ON CONFLICT DO NOTHING");
+  await db.query(
+    "INSERT INTO agencies(id,name,type,parent_agency_id,package_id,contract_services) VALUES($1,$2,'master',NULL,$3,'{hotel,reservations,agent}')",
+    [dmc, "DMC " + label, pkg]);
+  return dmc;
+}
+
+test("S2-A4-AC03d a tenant run reaches no provider cleared only for public data and queues with AI_NO_PROVIDER", { skip }, async () => {
+  const saved = (await db.query("SELECT enabled, daily_token_budget, model FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='owner-assistant'");
+  const tenant = await seedAssistantTenant("ac03d");
+  // The tenant tool set is tenant-commercial; a public-only catalogue must never serve it.
+  await db.query("UPDATE ai_providers SET data_classes='{public}'");
+  // The in-process day guard may already hold today's key from an earlier case; a tomorrow-dated probe
+  // rotates it so this run's alert is the one written, then the table is emptied for the assertion.
+  const { raiseNoProviderAlert } = await import("../../server/ai/alerts");
+  await raiseNoProviderAlert(db, { now: new Date(Date.now() + 86400000) });
+  await db.query("TRUNCATE owner_notifications, email_outbox CASCADE");
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("must not be called", { status: 500 }); }) as typeof fetch;
+  try {
+    const { runTenantAssistant } = await import("../../server/ai/agents/tenant");
+    const result = await runTenantAssistant(db, tenant, { trigger: "tenant-class", prompt: "Bugünkü rezervasyonlarım" });
+    assert.equal(calls, 0, "a provider cleared only for public data is never called for a tenant-commercial run");
+    assert.equal(result.status, "queued_no_provider", "the run waits for a cleared provider instead of sending tenant data");
+    assert.equal(result.error, "AI_NO_PROVIDER");
+    const alerts = (await db.query(
+      "SELECT event_key FROM owner_notifications WHERE kind='alert' AND event_key LIKE 'ai-no-provider:%'",
+    )).rows;
+    assert.equal(alerts.length, 1, "the operator is alerted when no cleared provider exists");
+  } finally {
+    globalThis.fetch = realFetch;
+    await db.query("UPDATE ai_agents SET enabled=$1, daily_token_budget=$2, model=$3 WHERE id='owner-assistant'", [saved.enabled, saved.daily_token_budget, saved.model]);
+  }
+});
+
+test("S2-A4-AC03e a tenant run uses the provider cleared for tenant-commercial and meters its tokens on the run", { skip }, async () => {
+  const saved = (await db.query("SELECT enabled, daily_token_budget, model FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='owner-assistant'");
+  const tenant = await seedAssistantTenant("ac03e");
+  await db.query("UPDATE ai_providers SET data_classes='{public}' WHERE id='deepseek'");
+  await db.query("UPDATE ai_providers SET data_classes='{public,tenant-commercial}' WHERE id='anthropic'");
+  const realFetch = globalThis.fetch;
+  const savedEnv = { provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL, key: process.env.ANTHROPIC_API_KEY, ds: process.env.DEEPSEEK_API_KEY };
+  process.env.ANTHROPIC_API_KEY = "sk-an-ac03e";
+  process.env.DEEPSEEK_API_KEY = "sk-ds-ac03e";
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: any) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({
+      content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 7, output_tokens: 3 },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const { runTenantAssistant } = await import("../../server/ai/agents/tenant");
+    const result = await runTenantAssistant(db, tenant, { trigger: "tenant-class", prompt: "Bugünkü rezervasyonlarım" });
+    assert.equal(result.status, "done", String(result.error));
+    assert.equal(urls.length, 1, "the tenant run makes exactly one routed model call");
+    assert.match(urls[0], /api\.anthropic\.com/, "only the provider cleared for tenant-commercial is called");
+    const run = (await db.query("SELECT provider, attempts, input_tokens, output_tokens FROM ai_runs WHERE id=$1", [result.runId])).rows[0];
+    assert.equal(run.provider, "anthropic", "the chosen provider is recorded on the tenant run");
+    assert.deepEqual(run.attempts.map((a: any) => a.provider), ["anthropic"], "the escalation trail is recorded");
+    assert.equal(Number(run.input_tokens), 7, "input tokens are metered on the run");
+    assert.equal(Number(run.output_tokens), 3, "output tokens are metered on the run");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (savedEnv.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = savedEnv.provider;
+    if (savedEnv.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = savedEnv.model;
+    if (savedEnv.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = savedEnv.key;
+    if (savedEnv.ds === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = savedEnv.ds;
+    await db.query("UPDATE ai_agents SET enabled=$1, daily_token_budget=$2, model=$3 WHERE id='owner-assistant'", [saved.enabled, saved.daily_token_budget, saved.model]);
+  }
+});
+
+test("S2-A4-AC03g a tenant run meters a timed-out provider's late reply on the same run", { skip }, async () => {
+  const saved = (await db.query("SELECT enabled, daily_token_budget, model FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='owner-assistant'");
+  const tenant = await seedAssistantTenant("ac03g");
+  const savedProviders = (await db.query("SELECT id, data_classes FROM ai_providers")).rows;
+  // Both providers are cleared so the cheap one is attempted first and times out; the cap still lets it escalate.
+  await db.query("UPDATE ai_providers SET data_classes='{public,tenant-commercial}' WHERE id IN ('deepseek','anthropic')");
+  const realFetch = globalThis.fetch;
+  const realSetTimeout = globalThis.setTimeout;
+  const savedEnv = { provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL, key: process.env.ANTHROPIC_API_KEY, ds: process.env.DEEPSEEK_API_KEY };
+  process.env.ANTHROPIC_API_KEY = "sk-an-ac03g";
+  process.env.DEEPSEEK_API_KEY = "sk-ds-ac03g";
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  let release: ((reply: Response) => void) | null = null;
+  globalThis.fetch = (async (url: any) => {
+    // Deepseek ignores the abort signal and answers late, as a provider that already billed the call would.
+    if (String(url).includes("deepseek")) return new Promise<Response>(resolve => { release = resolve; });
+    return new Response(JSON.stringify({
+      content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  // Only the router's 60s timeout is shortened here so the test does not wait a minute for the abort.
+  globalThis.setTimeout = ((fn: any, ms?: number, ...args: any[]) => realSetTimeout(fn, ms === 60_000 ? 20 : ms, ...args)) as typeof setTimeout;
+  try {
+    const { runTenantAssistant } = await import("../../server/ai/agents/tenant");
+    const result = await runTenantAssistant(db, tenant, { trigger: "tenant-late", prompt: "Bugünkü rezervasyonlarım" });
+    assert.equal(result.status, "done", String(result.error));
+    assert.ok(result.runId, "the tenant run has a run id");
+    assert.ok(release, "the cheap provider was attempted first");
+    release!(new Response(JSON.stringify({
+      choices: [{ message: { content: "late" } }], usage: { prompt_tokens: 7, completion_tokens: 3 },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+
+    // The late reply lands after the timeout; its usage must be metered on the same tenant run.
+    const row = await waitFor(async () => {
+      const r = (await db.query("SELECT input_tokens, output_tokens, attempts FROM ai_runs WHERE id=$1", [result.runId])).rows[0];
+      const late = Array.isArray(r.attempts) && r.attempts[0]?.lateReply === true;
+      return Number(r.input_tokens) >= 9 && late ? r : null;
+    });
+    assert.equal(row.attempts[0].provider, "deepseek", "the timed-out attempt is the cheap provider");
+    assert.equal(row.attempts[0].lateReply, true, "the stored attempt marks the late reply");
+    assert.equal(Number(row.input_tokens), 9, "the late input tokens are added to the successful call's usage");
+    assert.equal(Number(row.output_tokens), 4, "the late output tokens are added too");
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.setTimeout = realSetTimeout;
+    if (savedEnv.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = savedEnv.provider;
+    if (savedEnv.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = savedEnv.model;
+    if (savedEnv.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = savedEnv.key;
+    if (savedEnv.ds === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = savedEnv.ds;
+    for (const p of savedProviders) await db.query("UPDATE ai_providers SET data_classes=$2 WHERE id=$1", [p.id, p.data_classes]);
+    await db.query("UPDATE ai_agents SET enabled=$1, daily_token_budget=$2, model=$3 WHERE id='owner-assistant'", [saved.enabled, saved.daily_token_budget, saved.model]);
+  }
+});
+
+test("S2-A4-AC03f an empty dataClasses list is refused with 400", { skip }, async () => {
+  assert.equal(parseProviderSettings([{ id: "anthropic", enabled: true, order: 1, costRank: 1, dataClasses: [] }]).error, "INVALID_AI_SETTING");
+  const bad = await call("/api/operator/ai/providers", admin, "PUT", [
+    { id: "anthropic", enabled: true, order: 1, costRank: 1, dataClasses: [] },
+  ]);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, "INVALID_AI_SETTING");
+});
