@@ -161,23 +161,31 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const dmcName = "E2E Import DMC " + Date.now();
+  const decoyCompleted = page.waitForEvent("requestfinished", r => r.method() === "POST" && new URL(r.url()).pathname === "/api/admin/agencies");
   const created = await page.evaluate(async name => {
     const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return r.status;
+    return { status: r.status, body: await r.json() };
   }, dmcName);
-  assert.equal(created, 201);
+  assert.equal(created.status, 201);
+  assert.ok(created.body && typeof created.body === "object");
+  await decoyCompleted;
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
+  const owner = page.getByTestId("import-owner");
+  await owner.waitFor({ state: "visible" });
+  assert.equal((await owner.innerText()).trim(), "Sözleşme sahibi: BED4BOOK");
+  assert.equal(await page.getByTestId("import-form").locator('[name="ownerAgencyId"]').count(), 0);
   const sourceFile = fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url));
   await page.getByTestId("import-file").setInputFiles(sourceFile);
   const uploaded = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contracts/import/preview");
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
-  assert.equal((await uploaded).status(), 201);
+  const response = await uploaded;
+  assert.equal(response.status(), 201);
+  assert.equal(new URL(response.url()).searchParams.has("ownerAgencyId"), false);
   const importId = await page.getByTestId("import-preview-result").getAttribute("data-import-id");
   assert.match(importId ?? "", /^[0-9a-f-]{36}$/i);
   const payload = await page.evaluate(async id => {
