@@ -4,7 +4,7 @@
 import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
 import { Candidate, chooseWinners, formatMinor, parseMinor, priceCandidate, priceMarketplaceChain, PricedOffer } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule } from "./eligibility";
-import { applyOfferToNet, bestOffer, SpecialOffer } from "./special-offer-pricing";
+import { applyOfferToNet, applyDiscounts, bestOffer, eligibleOffers, SpecialOffer } from "./special-offer-pricing";
 import { nightsBetween } from "./validation";
 
 export interface CandidateRow {
@@ -16,6 +16,7 @@ export interface CandidateRow {
   amenities: unknown;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
+  discount_order: string[] | null;
   nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
 }
 
@@ -101,20 +102,26 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
       const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
       const nightPrices = r.nights.map(n => parseMinor(n.price, r.minor_units));
-      const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today, nightPrices);
-      // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
+      const eligible = eligibleOffers(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
+      const useDiscountOrder = r.discount_order != null && r.discount_order.length > 0;
       const chain = (v: string | number, date: string) => {
-        const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
+        const net = parseMinor(v, r.minor_units);
+        const discounted = useDiscountOrder
+          ? applyDiscounts(net, date, eligible, r.discount_order).netMinor
+          : ((() => { const o = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today, nightPrices); return o ? applyOfferToNet(net, date, o) : net; })());
         return r.source === "distribution_rule"
-          ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
-          : formatMinor(net, r.minor_units);
+          ? formatMinor(priceMarketplaceChain(discounted, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
+          : formatMinor(discounted, r.minor_units);
       };
       candidate.nights = r.nights.map((n, i) => ({
         date: n.date, netPrice: chain(n.price, n.date),
         ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
       }));
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-      if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, ...(offer.pct != null ? { pct: Number(offer.pct) } : {}), ...(offer.amount != null ? { amount: Number(offer.amount) } : {}) };
+      const chosen = useDiscountOrder
+        ? (eligible.length > 0 ? eligible[0] : null)
+        : bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today, nightPrices);
+      if (chosen) candidate.specialOffer = { id: chosen.id, type: chosen.type, ...(chosen.pct != null ? { pct: Number(chosen.pct) } : {}), ...(chosen.amount != null ? { amount: Number(chosen.amount) } : {}) };
       return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
     });
   return { offers, eligibilityOf };
