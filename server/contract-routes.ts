@@ -176,12 +176,16 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(
   res.json(evaluateContract(await rulesOf(id), list));
 }));
 
+// Test-only clock override for fixed-clock health proofs. Not exposed via HTTP.
+let _testBusinessDate: string | undefined;
+export function __setTestBusinessDate(date: string | undefined) { _testBusinessDate = date; }
+
 // Read-only contract health: per-contract findings.
 // Server-owned date default (new Date), never a caller override.
 contractRouter.get("/api/admin/contracts/:id/health", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
-  const businessDate = new Date().toISOString().slice(0, 10);
+  const businessDate = _testBusinessDate ?? new Date().toISOString().slice(0, 10);
   res.json(await contractHealth(pool, id, businessDate));
 }));
 
@@ -191,7 +195,7 @@ contractRouter.get("/api/admin/hotels/:id/contract-health", ...productReaders, h
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const contracts = (await pool.query("SELECT id FROM hotel_contracts WHERE hotel_id = $1 ORDER BY id", [hotelId])).rows;
   const findings: unknown[] = [];
-  const businessDate = new Date().toISOString().slice(0, 10);
+  const businessDate = _testBusinessDate ?? new Date().toISOString().slice(0, 10);
   for (const c of contracts) {
     const r = await contractHealth(pool, c.id, businessDate);
     findings.push(...r.findings);
