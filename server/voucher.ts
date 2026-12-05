@@ -1,4 +1,5 @@
 import { ratePlanTermsText } from "./rate-plan-terms";
+import { formatMinor } from "./pricing";
 // BED4BOOK PDF voucher (Technical Specification §4.4).
 // Contains: booking number, hotel, stay dates, room/board, guest and operation notes.
 // No personal names, phone numbers or titles of company staff appear on the voucher.
@@ -32,12 +33,17 @@ export interface VoucherData {
   nationality: string | null;
   operationNote: string | null;
   agencyName: string;
+  /** S1-354: event supplement lines shown by name on voucher and proforma. */
+  eventSupplementTotalMinor?: number | null;
+  eventSupplements?: Array<{ supplementId: string; name: string; amount: number }> | null;
   /** Ours (B4B-...) and the buyer's own reference. The supplier's reference never reaches this PDF. */
   clientReference?: string | null;
   customerReference?: string | null;
   issuedAt: Date;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
+  /** Contract currency minor units (2 for EUR/USD, 0 for JPY, 3 for KWD). */
+  minorUnits: number;
 }
 
 const trDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
@@ -109,6 +115,22 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       const labelBottom = doc.y;
       doc.font("regular").fontSize(10).text(value, 250, y, { width: 295 });
       doc.y = Math.max(labelBottom, doc.y) + 6;
+    }
+
+    // S1-354: event supplement lines shown by name
+    if (v.eventSupplements && v.eventSupplements.length > 0) {
+      doc.moveDown(1);
+      doc.font("bold").fontSize(10).text(L("eventSupplements"), 50);
+      doc.moveDown(0.5);
+      for (const s of v.eventSupplements) {
+        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, v.minorUnits)}`, 50);
+        doc.moveDown(0.4);
+      }
+      if (v.eventSupplementTotalMinor != null) {
+        doc.font("bold").fontSize(10).text(L("eventSupplementTotal"), 50);
+        doc.font("regular").fontSize(10).text(formatMinor(v.eventSupplementTotalMinor, v.minorUnits), 250);
+        doc.moveDown(0.5);
+      }
     }
 
     doc.moveDown(2);

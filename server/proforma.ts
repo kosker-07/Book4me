@@ -1,4 +1,5 @@
 import { ratePlanTermsText } from "./rate-plan-terms";
+import { formatMinor } from "./pricing";
 // Proforma PDF. Informational pre-payment document — NOT a tax invoice or e-invoice.
 // Amounts come only from the booking's immutable price snapshot; nothing is re-priced or re-converted.
 // J22: proforma fixed texts are printed in the agency's document language (docLang).
@@ -46,6 +47,11 @@ export interface ProformaData {
   fx: { contractEurPerUnit: string; paymentEurPerUnit: string; source: string | null; validAt: string | null } | null;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
+  /** Contract currency minor units (2 for EUR/USD, 0 for JPY, 3 for KWD). */
+  minorUnits: number;
+  /** S1-354: event supplement lines shown by name on proforma. */
+  eventSupplementTotalMinor?: number | null;
+  eventSupplements?: Array<{ supplementId: string; name: string; amount: number }> | null;
 }
 
 const trDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}.${m}.${y}`; };
@@ -117,6 +123,23 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       doc.font("regular").fontSize(10).text(value, 250, y, { width: 295 });
       doc.y = Math.max(labelBottom, doc.y) + 6;
     }
+
+    // S1-354: event supplement lines shown by name
+    if (p.eventSupplements && p.eventSupplements.length > 0) {
+      doc.moveDown(1);
+      doc.font("bold").fontSize(10).text(L("eventSupplements"), 50);
+      doc.moveDown(0.5);
+      for (const s of p.eventSupplements) {
+        doc.font("regular").fontSize(10).text(`${s.name} — ${formatMinor(s.amount, p.minorUnits)}`, 50);
+        doc.moveDown(0.4);
+      }
+      if (p.eventSupplementTotalMinor != null) {
+        doc.font("bold").fontSize(10).text(L("eventSupplementTotal"), 50);
+        doc.font("regular").fontSize(10).text(formatMinor(p.eventSupplementTotalMinor, p.minorUnits), 250);
+        doc.moveDown(0.5);
+      }
+    }
+
     doc.moveDown(2);
     doc.font("regular").fontSize(8)
       .text(L("proformaInfo"), 50)

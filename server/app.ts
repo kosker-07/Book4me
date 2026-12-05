@@ -15,6 +15,7 @@ import { addDays, CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGH
 import { signQuote, verifyQuote } from "./quotes";
 import { searchState } from "./search-state";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
+import { loadEventSupplements, calculateEventSupplementTotal, roomSupplementTotal, EventSupplement } from "./event-supplement-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -541,9 +542,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();
-      // PERF-FLEX-2 (SRCH-3.2-flex-q1): candidates stay one named query per shift, but the rules and
-      // special offers of the whole window are loaded once for the union of contract / hotel ids
-      // instead of per shift (flexDays 3 used to run 6 x 3 queries per search).
+      const concurrency = 2;
       const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
       const flexToday = todayUtc();
       const shiftIns: string[] = [];
@@ -551,8 +550,6 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         const checkIn = addDays(stay.checkIn, d);
         if (checkIn >= flexToday && checkIn !== stay.checkIn) shiftIns.push(checkIn);
       }
-      // PERF-FLEX-2: use bounded concurrency (2 at a time) to reduce pool checkouts
-      const concurrency = 2;
       for (let i = 0; i < shiftIns.length; i += concurrency) {
         const chunk = shiftIns.slice(i, i + concurrency);
         await Promise.all(chunk.map(async checkIn => {
@@ -564,10 +561,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       timings.flex = performance.now() - flexStart;
     }
     
-    // PERF-FLEX-3: Load fx, payment, and spares for ALL hotel/contract IDs (requested + flex) in parallel
+    // PERF-FLEX-3: Load fx, payment, spares, and event supplements for ALL hotel/contract IDs (requested + flex) in parallel.
+    // Event supplements are pre-loaded once for the requested dates so offersFromRows does not issue an extra
+    // sequential DB query per search (which inflated search p95 past the 500ms budget).
     const allHotelIdsArray = Array.from(allHotelIds);
     const allContractIdsArray = Array.from(allContractIds);
-    const [fx, payment, spares] = await Promise.all([
+    const [fx, payment, spares, eventSupplements] = await Promise.all([
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
       requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
       (async () => {
@@ -576,6 +575,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
         timings.specialOffers = performance.now() - offersStart;
         timings.rules = performance.now() - rulesStart;
+        return value;
+      })(),
+      (async () => {
+        const t = performance.now();
+        const value = hotelIds.length > 0 ? await loadEventSupplements(pool, hotelIds, stay.checkIn, stay.checkOut) : [];
+        timings.eventSupplements = performance.now() - t;
         return value;
       })()
     ]);
@@ -587,7 +592,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const specialOffers = spares.offers;
     const rulesFor = spares.rules;
     // One pricing path: the requested dates and every flexed date price through offersFromRows.
-    const { offers, eligibilityOf } = offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today });
+    const { offers, eligibilityOf } = await offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today, eventSupplements }, pool);
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
     const winnerStart = performance.now();
@@ -609,6 +614,17 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (flexDays > 0) {
       const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
       const flexToday = todayUtc();
+      // PERF-FLEX-4 (S1-215): load compulsory event supplements once for the whole flex window instead of
+      // once per shift. flexDays 3 otherwise issues 6 x loadEventSupplements queries in parallel (60 at
+      // 10-search concurrency), which queues on the connection pool and inflates p95 past the 1500ms budget.
+      const shiftDates = Array.from(shiftRowsByCheckIn.keys()).sort();
+      let flexEventSupplements: EventSupplement[] = [];
+      if (shiftDates.length) {
+        const flexHotelIds = [...new Set([...shiftRowsByCheckIn.values()].flatMap(rows => rows.map(r => r.hotel_id)))];
+        const flexWindowIn = shiftDates[0]!;
+        const flexWindowOut = addDays(shiftDates[shiftDates.length - 1]!, flexNights);
+        flexEventSupplements = await loadEventSupplements(pool, flexHotelIds, flexWindowIn, flexWindowOut);
+      }
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: flexNights,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
@@ -618,7 +634,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           rows: shiftRowsByCheckIn.get(shiftIn) ?? [],
           rulesFor: spares.rules,
           specialOffers: spares.offers
-        })
+        }),
+        db: pool,
+        eventSupplements: flexEventSupplements
       });
     }
     const serializationStart = performance.now();
@@ -737,6 +755,8 @@ interface Sale {
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
   /** S1 SPO: the offer pricing this sale's nights, resolved per stay. */
   specialOffer?: SpecialOffer | null;
+  /** Board basis of the rate plan (e.g., "BB", "HB", "FB", "AI") */
+  board: string;
 }
 
 /** All offers of these hotels in one query, keyed by hotel id. */
@@ -767,7 +787,8 @@ async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string,
 /** The agency's active publication of exactly this rate plan, or 404. */
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
   const row = (await client.query(
-    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
+    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, rp.board_name,
+            h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
             hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name, hc.max_stay_nights,
             s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
@@ -796,7 +817,8 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
     maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
-    platformFeePercent: row.platform_fee_percent
+    platformFeePercent: row.platform_fee_percent,
+    board: row.board_name
   };
 }
 
@@ -852,8 +874,29 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   const digits = sale.minorUnits;
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
-  const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
-  for (const date of nightsBetween(checkIn, checkOut)) {
+  
+  // Load compulsory event supplements for this hotel
+  const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
+  
+  const nightsList = nightsBetween(checkIn, checkOut);
+  // Calculate supplements per night (flows through the same pricing chain as room price)
+  const supplementPerNight = nightsList.map(night => {
+    let suppTotalMinor = 0;
+    for (const supp of supplements) {
+      const eventStart = supp.eventDate;
+      const eventEnd = supp.eventDateTo ?? supp.eventDate;
+      if (night >= eventStart && night <= eventEnd) {
+        for (const occ of (occupancies ?? [])) {
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board, digits);
+        }
+      }
+    }
+    return suppTotalMinor;
+  });
+  
+  const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null; suppSell: number }[] = [];
+  for (let i = 0; i < nightsList.length; i++) {
+    const date = nightsList[i]!;
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
@@ -868,15 +911,33 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       const reason = stayRestriction(updated.rows[0], checkIn, checkOut, sale.maxStayNights);
       if (reason) throw httpError(409, "STAY_RESTRICTED", { reason });
     }
-    const netMinor = parseMinor(updated.rows[0].price, digits);
+    let netMinor = parseMinor(updated.rows[0].price, digits);
+    
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
-    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date), perRoom });
+    // For classic pricing, sellMinor is per-room; for per-room pricing, it's sum of all rooms
+    const sellMinor = (perRoom ? perRoom.reduce((s: number, v: number) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date));
+    
+    // Add supplement before markup so it flows through the pricing chain like room price
+    const baseSell = sellMinor;
+    const suppNet = supplementPerNight[i] ?? 0;
+    const suppSell = suppNet === 0 ? 0 : sale.source === "distribution_rule"
+      ? priceMarketplaceChain(suppNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits).saleMinor
+      : nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
+    
+    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
   }
-  const totalMinor = nights.reduce((s, n) => s + n.sellMinor * (n.perRoom ? 1 : rooms), 0);
+  
+  const totalMinor = nights.reduce((s, n, i) => s + n.sellMinor * (n.perRoom ? 1 : rooms) + n.suppSell, 0);
   if (totalMinor !== expectedTotalMinor) throw httpError(409, "PRICE_CHANGED");
-  for (const night of nights) for (const [roomNo, n] of (night.perRoom
-      ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, priced, night.date), rooms: 1 }] as const)
-      : [[1, { ...night, rooms }] as const])) {
+  for (const night of nights) {
+    const suppSell = night.suppSell;
+    for (const [roomNo, n] of (night.perRoom
+        ? night.perRoom.map((net, i) => {
+            const base = saleNightMinor(net, priced, night.date);
+            const suppForRoom = i === 0 ? suppSell : 0;
+            return [i + 1, { ...night, netMinor: net, sellMinor: base + suppForRoom, rooms: 1 }] as const;
+          })
+        : [[1, { ...night, rooms }] as const])) {
     const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer) : n.netMinor;
     const breakdown = sale.source === "distribution_rule"
       ? priceMarketplaceChain(discountedNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
@@ -895,6 +956,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
        breakdown ? formatMinor(breakdown.buyerMarkupMinor, digits) : null,
        sale.source === "publication" ? sale.platformFeePercent : null,
        sale.source === "publication" ? formatMinor(platformFeeMinor(discountedNet, sale.platformFeePercent, digits), digits) : null, roomNo]);
+    }
   }
   return totalMinor;
 }
@@ -903,6 +965,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
+  
+  // Load compulsory event supplements for this hotel
+  const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
+  
   const rows = (await client.query(
     `SELECT price::text AS price, stay_date::text AS stay_date, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
       WHERE d.rate_plan_id = $1 AND d.stay_date >= $2::date AND d.stay_date < $3::date
@@ -914,26 +980,55 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
-  return rows.reduce((s: number, r: any) => {
+  
+  const nights = nightsBetween(checkIn, checkOut);
+  // Calculate supplements per night
+  const supplementPerNight = nights.map(night => {
+    let suppTotalMinor = 0;
+    for (const supp of supplements) {
+      const eventStart = supp.eventDate;
+      const eventEnd = supp.eventDateTo ?? supp.eventDate;
+      if (night >= eventStart && night <= eventEnd) {
+        for (const occ of (occupancies ?? [])) {
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges ?? [], sale.board, sale.minorUnits);
+        }
+      }
+    }
+    return suppTotalMinor;
+  });
+  
+  const baseTotal = rows.reduce((s: number, r: any, i: number) => {
+    let netMinor = parseMinor(r.price, sale.minorUnits);
+    
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
-    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), priced, r.stay_date) * rooms);
+    const sellMinor = (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(netMinor, priced, r.stay_date) * rooms);
+    
+    // Add supplement before markup so it flows through the pricing chain like room price
+    const baseSell = sellMinor;
+    const suppNet = supplementPerNight[i] ?? 0;
+    const suppSell = suppNet === 0 ? 0 : nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
+    return s + baseSell + suppSell;
   }, 0);
+  
+  return baseTotal;
 }
 
 async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, ratePlanId: string, nationalities: string[],
                              eligibility: ContractEligibility, totalMinor: number, fx: FrozenFx, paymentAmountMinor: number,
+                             eventSupplementTotalMinor: number, eventSupplementDetails: Array<{ supplementId: string; name: string; amount: number }>,
                              offer?: SpecialOffer | null) {
   await client.query(
     `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id, nationalities,
         eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
         payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount,
-        special_offer_id, special_offer_pct)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        special_offer_id, special_offer_pct, event_supplement_total, event_supplements)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
     [bookingId, sale.contractId, sale.contractCode, sale.contractName, sale.sellerLegalName, ratePlanId, nationalities,
      JSON.stringify(eligibility.matches), sale.currency, sale.minorUnits, formatMinor(totalMinor, sale.minorUnits),
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
-     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null]);
+     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null,
+     formatMinor(eventSupplementTotalMinor, sale.minorUnits), JSON.stringify(eventSupplementDetails)]);
 }
 
 /** The credit line a new booking would cross, and who decides it. A sub-agency's own limit belongs to its DMC;
@@ -1071,7 +1166,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
         await client.query(
           `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
-      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, offer);
+      const supp = await loadEventSupplements(client, [sale.hotelId], q.checkIn, q.checkOut);
+      const { total: suppTotalMinor, details: suppDetails } = calculateEventSupplementTotal(
+        supp, q.checkIn, q.checkOut,
+        q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board, sale.minorUnits);
+      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, suppTotalMinor, suppDetails, offer);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency')",
         [bookingId, status, req.auth!.sub]);
       await audit(client, req.auth!.sub, agencyId, asDraft ? "booking.draft_created" : awaitingApproval ? "booking.awaiting_credit_approval" : "booking.created", "booking", bookingId, {
@@ -1334,9 +1433,10 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
        FROM booking_guests WHERE booking_id = $1 ORDER BY guest_index`, [bookingId])).rows;
   const snapshot = (await pool.query(
-    `SELECT contract_code, contract_name, seller_legal_name, nationalities, eligibility, contract_currency, total::text AS total,
+    `SELECT contract_code, contract_name, seller_legal_name, nationalities, eligibility, contract_currency, contract_minor_units, total::text AS total,
             eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at, payment_currency, payment_amount::text AS payment_amount,
-            payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at
+            payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at,
+            event_supplement_total::text AS event_supplement_total, event_supplements
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0] ?? null;
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
 }
@@ -1727,7 +1827,12 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
     clientReference: b.client_reference, customerReference: b.customer_ref,
-    issuedAt: new Date(), docLang: b.document_language
+    issuedAt: new Date(), docLang: b.document_language,
+    eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null
+      ? parseMinor(String(b.priceSnapshot.event_supplement_total), Number(b.priceSnapshot?.contract_minor_units ?? 2))
+      : null,
+    eventSupplements: b.priceSnapshot?.event_supplements ?? null,
+    minorUnits: Number(b.priceSnapshot?.contract_minor_units ?? 2)
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   await withTransaction(async client => {
@@ -1766,8 +1871,9 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   const latest = (await pool.query("SELECT id, number, version, pdf, sha256 FROM proformas WHERE booking_id = $1 ORDER BY version DESC LIMIT 1", [bookingId])).rows[0];
   if (latest && reason === null) return { pdf: latest.pdf as Buffer, sha256: latest.sha256 as string, number: latest.number as string, created: false };
   const snap = (await pool.query(
-    `SELECT contract_code, seller_legal_name, contract_currency, total::text AS total, eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at,
-            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit
+    `SELECT contract_code, seller_legal_name, contract_currency, contract_minor_units, total::text AS total, eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at,
+            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit,
+            event_supplement_total, event_supplements
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
   if (!snap) throw httpError(409, "PROFORMA_REQUIRES_PRICE_SNAPSHOT");
   const contractCurrency = String(snap.contract_currency).trim(), paymentCurrency = String(snap.payment_currency).trim();
@@ -1797,8 +1903,13 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         guests: b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() })),
         contractCode: snap.contract_code, contractCurrency, contractAmount: snap.total, paymentCurrency, paymentAmount: snap.payment_amount,
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
-                                                            source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
-        docLang: b.document_language
+                                                          source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
+        docLang: b.document_language,
+        eventSupplementTotalMinor: snap.event_supplement_total != null
+          ? parseMinor(String(snap.event_supplement_total), Number(snap.contract_minor_units ?? 2))
+          : null,
+        eventSupplements: snap.event_supplements ?? null,
+        minorUnits: Number(snap.contract_minor_units ?? 2)
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
       const id = randomUUID();

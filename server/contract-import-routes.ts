@@ -11,6 +11,7 @@ import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./ht
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
+import { readEventSupplementsPreview } from "./contract-import/excel-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -48,13 +49,19 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let grid;
   try { grid = readGridPreview(file); }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
+  let eventSuppItems: unknown[] = [], eventSuppErrors: unknown[] = [];
+  try {
+    const esp = readEventSupplementsPreview(file, "Event Supplements");
+    eventSuppItems = esp.items;
+    eventSuppErrors = esp.errors;
+  } catch { /* no Event Supplements sheet */ }
   const plans = grid.hotels.map(planHotel);
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
   for (const p of plans) {
     const market = resolveMarket(p.market, groups);
     if (market.kind === "error" && market.code === "MARKET_UNKNOWN") p.errors.push({ room: "", from: "", to: "", code: market.code, message: market.message });
   }
-  if (!plans.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
+  if (!plans.length && !eventSuppItems.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
   if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   const sha = createHash("sha256").update(file).digest("hex");
   const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND status = 'confirmed'", [owner, sha])).rows[0];
@@ -64,8 +71,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   fileName = fileName.slice(0, 200);
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings })])).rows[0].id;
-  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, eventSupplements: eventSuppItems, eventSupplementErrors: eventSuppErrors })])).rows[0].id;
+  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500), eventSupplements: eventSuppItems, eventSupplementErrors: eventSuppErrors });
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
@@ -161,7 +168,22 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
         market: p.market, nationalityRule });
     }
-    const out = { hotels, skipped };
+    // S1-352: write event supplements from the Excel import, linked to hotels by name
+    const eventSupplements = (imp.preview as { eventSupplements?: unknown[] })?.eventSupplements ?? [];
+    const createdEventSupplements: unknown[] = [];
+    for (const es of eventSupplements) {
+      const e = es as { hotel: string; name: string; eventDate: string; eventDateTo: string | null; isCompulsory: boolean; adultPrice: number; childPrices: Record<string, number>; boardBasis: string[] };
+      const hotelRow = (await client.query("SELECT id FROM hotels WHERE owner_agency_id = $1 AND lower(name) = lower($2) LIMIT 1", [imp.owner_agency_id, e.hotel])).rows[0];
+      if (!hotelRow) { skipped.push({ hotel: e.hotel, name: e.name, reason: "UNKNOWN_HOTEL" }); continue; }
+      const esId = randomUUID();
+      await client.query(
+        `INSERT INTO event_supplements(id, hotel_id, name, event_date, event_date_to, is_compulsory, adult_price, child_prices, board_basis)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [esId, hotelRow.id, e.name, e.eventDate, e.eventDateTo ?? null, e.isCompulsory, e.adultPrice, JSON.stringify(e.childPrices), e.boardBasis]);
+      await audit(client, req.auth!.sub, imp.owner_agency_id, "event_supplement.created", "event_supplement", esId, { after: { hotelId: hotelRow.id, name: e.name, eventDate: e.eventDate, isCompulsory: e.isCompulsory, adultPrice: e.adultPrice } });
+      createdEventSupplements.push({ id: esId, hotelId: hotelRow.id, name: e.name, eventDate: e.eventDate, isCompulsory: e.isCompulsory, adultPrice: e.adultPrice });
+    }
+    const out = { hotels, skipped, eventSupplements: createdEventSupplements };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;

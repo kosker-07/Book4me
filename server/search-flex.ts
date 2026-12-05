@@ -5,7 +5,9 @@ import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
 import { Candidate, chooseWinners, formatMinor, parseMinor, priceCandidate, priceMarketplaceChain, PricedOffer } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule } from "./eligibility";
 import { applyOfferToNet, bestOffer, SpecialOffer } from "./special-offer-pricing";
+import { loadEventSupplements, calculateNightlySupplements, EventSupplement } from "./event-supplement-pricing";
 import { nightsBetween } from "./validation";
+import { PoolClient } from "pg";
 
 export interface CandidateRow {
   rate_plan_id: string; board_name: string; currency: string; minor_units: number;
@@ -70,6 +72,9 @@ export const toCandidate = (row: CandidateRow): Candidate => ({
   currency: row.currency.trim(), minorUnits: row.minor_units,
   markup: { type: row.markup_type, value: row.markup_value },
   platformFeePercent: row.platform_fee_percent,
+  source: row.source,
+  platformMarginPercent: row.platform_margin_percent,
+  buyerMarkupPercent: row.buyer_markup_percent,
   nights: row.nights.map(n => ({ date: n.date, netPrice: n.price }))
 });
 
@@ -82,12 +87,30 @@ export interface OffersInput {
   /** S1 SPO: offers per hotel, already loaded for this stay's hotels. */
   specialOffers: Map<string, SpecialOffer[]>;
   today: string;
+  /** Flex path: pre-loaded window-wide event supplements (one load for all shifts). Undefined = load per call. */
+  eventSupplements?: EventSupplement[];
 }
 
 /** Rows -> sellable offers. Used by the requested dates and by every flexed date. */
-export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offers: PricedOffer[]; eligibilityOf: Map<string, ContractEligibility> } {
+export async function offersFromRows(
+  rows: CandidateRow[],
+  input: OffersInput,
+  db: { query: PoolClient["query"] }
+): Promise<{ offers: PricedOffer[]; eligibilityOf: Map<string, ContractEligibility> }> {
   const { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today } = input;
   const eligibilityOf = new Map<string, ContractEligibility>();
+
+  // S1-352: Load compulsory event supplements for all hotels in this search. When pre-loaded (flex path),
+  // a single window-wide load is reused for every shift; per-night date filtering happens in
+  // calculateNightlySupplements so shifts only see supplements in their own date range.
+  const hotelIds = [...new Set(rows.map(r => r.hotel_id))];
+  const eventSupplements = input.eventSupplements ?? await loadEventSupplements(db, hotelIds, stay.checkIn, stay.checkOut);
+  // Index supplements by hotel once so each row is O(1) instead of filtering the whole list per row.
+  const supplementsByHotel = new Map<string, EventSupplement[]>();
+  for (const s of eventSupplements) {
+    const bucket = supplementsByHotel.get(s.hotelId);
+    if (bucket) bucket.push(s); else supplementsByHotel.set(s.hotelId, [s]);
+  }
   const offers = rows
     .filter(r => fitsOccupancy(r, stay.roomOccupancies))
     .filter(r => {
@@ -101,6 +124,19 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
       const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
       const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
+      
+      // S1-352: Calculate compulsory event supplements per night (added to total in priceCandidate, outside the
+      // ×rooms multiplier, NOT SPO-discounted — the offer only touches the room net).
+      const suppForHotel = supplementsByHotel.get(r.hotel_id) ?? [];
+      const occs = stay.roomOccupancies.map(o => ({ adults: o.adults, childAges: o.childAges ?? [] }));
+      const supplementPerNight = calculateNightlySupplements(
+        r.nights.map(n => ({ date: n.date, netPrice: n.price })),
+        suppForHotel,
+        occs,
+        r.board_name,
+        r.minor_units
+      );
+
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {
         const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
@@ -108,12 +144,18 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
           ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
           : formatMinor(net, r.minor_units);
       };
-      candidate.nights = r.nights.map((n, i) => ({
-        date: n.date, netPrice: chain(n.price, n.date),
-        ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
-      }));
+
+      const byRoom = perRoom.some(x => Array.isArray(x));
+      candidate.nights = r.nights.map((n, i) => {
+        if (byRoom && perRoom[i]) {
+          return { date: n.date, netPrice: chain(n.price, n.date), roomNetPrices: perRoom[i].map((v: number) => chain(v, n.date)) };
+        }
+        return { date: n.date, netPrice: chain(n.price, n.date) };
+      });
+      candidate.nightSupplementMinor = supplementPerNight;
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
       if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
+
       return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
     });
   return { offers, eligibilityOf };
@@ -140,6 +182,9 @@ export interface FlexInput {
   loadShift: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]>; specialOffers: Map<string, SpecialOffer[]> }>;
   /** Lowercased body.location; shifts answer the same filtered question as the requested dates. */
   locationQuery?: string;
+  db: { query: PoolClient["query"] };
+  /** Pre-loaded window-wide event supplements (loaded once in the search handler, reused for every shift). */
+  eventSupplements?: EventSupplement[];
 }
 
 /**
@@ -157,7 +202,7 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
     const { rows, rulesFor, specialOffers } = await input.loadShift(checkIn, checkOut);
-    const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today });
+    const { offers } = await offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today, eventSupplements: input.eventSupplements }, input.db);
     const winners = locationWinners(chooseWinners(offers), new Map(rows.map(r => [r.rate_plan_id, r])), input.locationQuery);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
   }));

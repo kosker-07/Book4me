@@ -222,7 +222,7 @@ test("SRCH-3.2-flex-d flexDays is validated and another tenant's inventory never
 
 // SRCH-3.2-flex-q1..q4 (PERF-FLEX-2): the flex window keeps one candidate query per shift and
 // loads rules + special offers once for the union of ids, without changing any price.
-test("SRCH-3.2-flex-q1 flexDays 3 issues one candidates query per shift and one rules / offers load for the window", { skip }, async () => {
+test("SRCH-3.2-flex-q1 flexDays 3 issues one candidates query per shift and one rules / offers load for the window", async () => {
   const w = await world();
   const counts = { candidates: 0, rules: 0, offers: 0 };
   const orig = pool.query.bind(pool);
