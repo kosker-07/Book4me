@@ -1722,3 +1722,11 @@ header.topbar.b4b-header{background-image:linear-gradient(to right,transparent 0
 /* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
 .otp-security .otp-step{margin-top:var(--space-4,16px)}
 .otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
+
+/* #1601: keep the original header artwork aligned with its mobile hit area. */
+@media(max-width:480px){
+  header.topbar.b4b-header{--mobile-logo-width:138px;--mobile-logo-height:calc(var(--mobile-logo-width) / 2.387);background-size:100% 100%,auto var(--mobile-logo-height);background-image:linear-gradient(to right,transparent 0,transparent calc(var(--mobile-logo-width) - 12px),#09090c calc(var(--mobile-logo-width) + 6px)),url("./assets/header-unified.svg")}
+  header.b4b-header .logo-link{flex:0 0 var(--mobile-logo-width);max-width:var(--mobile-logo-width)}
+  header.b4b-header>.nav{gap:4px;direction:ltr}
+  html[dir="rtl"] header.b4b-header .topright{direction:rtl}
+}
