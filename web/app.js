@@ -101,8 +101,10 @@ const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
     : String(s ?? "");
-const money = (value, currency) =>
-  String(value ?? "—") + " " + String(currency ?? "");
+const money = (value, currency) => {
+  if (value == null || value === "" || !Number.isFinite(Number(value))) return String(value ?? "—") + " " + String(currency ?? "");
+  return new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)) + " " + String(currency ?? "");
+};
 const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -925,7 +927,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, bed4bookDateRange });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
     if (id === "reports")
@@ -1220,13 +1222,13 @@ async function bookings(filters) {
       b.booking_no,
       b.hotel_name,
       dateTR(b.check_in),
-      statusTR[b.status] || b.status,
+      t("booking.status." + b.status),
       money(b.total, b.currency),
     ])
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
+        btn(t("booking.detail"), () => bookingDetail(b.id), false, "booking-detail"),
       ]),
     );
     table.append(tr);
@@ -1368,7 +1370,7 @@ async function renderBookingDetail(id) {
     node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
     node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
-    node("p", "Toplam: " + money(b.total, b.currency)),
+    node("p", t("booking.totalLabel") + " " + money(b.total, b.currency)),
   ]);
   if (Array.isArray(b.nights))
     for (const n of b.nights)
@@ -1414,10 +1416,16 @@ async function renderBookingDetail(id) {
       ),
     );
   const acts = el("div", { cls: "actions" });
-  acts.append(
-    btn("Voucher PDF", () => pdf(id, "voucher"), false, "voucher-button"),
-    btn("Proforma PDF", () => pdf(id, "proforma"), false, "proforma-button"),
-  );
+  const voucher = btn("Voucher PDF", () => { if (b.status === "approved") return pdf(id, "voucher"); }, false, "voucher-button");
+  voucher.disabled = b.status !== "approved";
+  acts.append(voucher);
+  if (voucher.disabled) {
+    const reason = node("span", t("booking.voucherUnavailable"), "muted");
+    reason.id = "voucher-unavailable";
+    voucher.setAttribute("aria-describedby", reason.id);
+    acts.append(reason);
+  }
+  acts.append(btn("Proforma PDF", () => pdf(id, "proforma"), false, "proforma-button"));
   if (isAgency()) {
     if (b.status === "draft")
       acts.append(
@@ -1512,23 +1520,21 @@ async function submitDraft(id) {
   }
 }
 async function cancelBooking(id) {
-  askInline("Bu rezervasyon iptal edilsin mi?", async () => {
-    await api("/api/agency/bookings/" + id + "/cancel", {
-      method: "POST",
-      body: {},
-    });
+  // Current rate-plan terms are not evidence of the original booking terms.
+  const c = null;
+  const valid = c && Number.isFinite(c.freeUntilDays) && c.freeUntilDays >= 0 &&
+    ["nights", "percent"].includes(c.penaltyType) && Number.isFinite(c.penaltyValue) && c.penaltyValue >= 0;
+  const terms = valid ? tf("booking.cancelTerms", { days: c.freeUntilDays, fee: c.penaltyType === "percent" ? c.penaltyValue + "%" : tf("booking.cancelNights", { n: c.penaltyValue }) }) : t("booking.cancelTermsUnavailable");
+  askInline(t("booking.cancelConfirm"), async () => {
+    try {
+      await api("/api/agency/bookings/" + id + "/cancel", { method: "POST", body: {} });
+    } catch (error) {
+      message(error.serverMessage || errText(error));
+      return;
+    }
     await bookingDetail(id);
-  });
-  return;
-  try {
-    await api("/api/agency/bookings/" + id + "/cancel", {
-      method: "POST",
-      body: {},
-    });
-    bookingDetail(id);
-  } catch (e) {
-    fail(e);
-  }
+    message(t("booking.cancelSuccess"));
+  }, { detail: terms, muted: !valid });
 }
 function selectBox(labelText, testid) {
   const label = document.createElement("label");
@@ -1624,16 +1630,16 @@ function packageResults() {
   return section;
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
-function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
+function bed4bookDateRange(input, { checkIn, checkOut, historical = false, singleDate = false } = {}) {
   input.readOnly = true;
-  input.placeholder = t("l10n.selectCheckInCheckOut");
+  input.placeholder = t(historical ? (singleDate || "fin.dateRange") : "l10n.selectCheckInCheckOut");
   const host = input.closest("label");
   host.classList.add("b4b-date-host");
   const popup = document.createElement("div");
   popup.className = "b4b-calendar";
   popup.hidden = true;
   popup.setAttribute("role", "group");
-  popup.setAttribute("aria-label", t("l10n.checkInAndCheckOut"));
+  popup.setAttribute("aria-label", t(historical ? "fin.dateRange" : "l10n.checkInAndCheckOut"));
   // Calendar day selection re-renders buttons; prevent the detached click target
   // from reaching the document outside-click handler and closing the popup.
   popup.addEventListener("click", event => event.stopPropagation());
@@ -1642,10 +1648,11 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
   const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
-  const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const fmt = date => date.toLocaleDateString(historical ? getLanguage() : "tr-TR", {day:"numeric",month:"short"});
   const setRange = (from, to) => {
     input.dataset.checkin = iso(from);
     input.dataset.checkout = iso(to);
+    if(historical){input.value=iso(from)+" – "+iso(to);return;}
     input.value = fmt(from) + " – " + fmt(to) + " · " +
       nights(input.dataset.checkin, input.dataset.checkout) + " gece";
   };
@@ -1660,32 +1667,33 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
     const header = document.createElement("div");
     header.className = "b4b-calendar-nav";
     const prev = document.createElement("button");
-    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
-    prev.disabled = offset === 0;
-    prev.onclick = () => { offset = Math.max(0,offset-1); render(); };
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label",historical?t("fin.prevMonth"):"Önceki ay");
+    prev.disabled = !historical && offset === 0;
+    prev.onclick = () => { offset = historical ? offset-1 : Math.max(0,offset-1); render(); };
     const next = document.createElement("button");
-    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label",historical?t("fin.nextMonth"):"Sonraki ay");
     next.onclick = () => { offset++; render(); };
-    header.append(prev,node("strong",start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin"),next);
+    header.append(prev,node("strong",historical ? t(singleDate || (start?"fin.endDate":"fin.startDate")) : (start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin")),next);
     popup.append(header);
     const months = document.createElement("div"); months.className = "b4b-calendar-months";
     for(let m=0;m<2;m++){
       const monthDate = new Date(todayDate.getFullYear(),todayDate.getMonth()+offset+m,1);
       const group = document.createElement("div"); group.className = "b4b-calendar-month";
-      group.append(node("strong",monthDate.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})));
+      group.append(node("strong",monthDate.toLocaleDateString(historical ? getLanguage() : "tr-TR",{month:"long",year:"numeric"})));
       const grid = document.createElement("div");grid.className="b4b-calendar-grid";
-      for(const day of ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"])grid.append(node("span",day));
+      for(const day of (historical ? Array.from({length:7},(_,i)=>new Date(2024,0,1+i).toLocaleDateString(getLanguage(),{weekday:"short"})) : ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"]))grid.append(node("span",day));
       const first = (monthDate.getDay()+6)%7;
       for(let blank=0;blank<first;blank++)grid.append(node("span",""));
       const days = new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0).getDate();
       for(let d=1;d<=days;d++){
         const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
         const button=document.createElement("button");button.type="button";button.textContent=String(d);
-        button.disabled=date<todayDate;
-        button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
+        button.disabled=!historical && date<todayDate;
+        button.setAttribute("aria-label",date.toLocaleDateString(historical ? getLanguage() : "tr-TR",{day:"numeric",month:"long",year:"numeric"}));
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
-          if(!start||date<=start){start=date;render();return;}
+          if(singleDate){input.value=iso(date);popup.hidden=true;input.focus({preventScroll:true});input.dispatchEvent(new Event("change",{bubbles:true}));return;}
+          if(!start||date<start||(!historical&&date.getTime()===start.getTime())){start=date;render();return;}
           setRange(start, date);
           popup.hidden = true;
           start = null;
@@ -1783,7 +1791,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
-  guestLabel.textContent = "Misafirler & Oda";
+  guestLabel.textContent = t(prefix === "pkg" ? "search.packageRooms" : "search.rooms");
   const list = document.createElement("div");
   const add = document.createElement("button");
   add.type = "button";
@@ -1857,7 +1865,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent = "Misafirler & Oda";
+    guestLabel.textContent = t(prefix === "pkg" ? "search.packageRooms" : "search.rooms");
     note.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children) + (maxed ? " · " + t("l10n.maxFiveRooms") : "");
   }
   add.addEventListener("click", () => {
@@ -2407,6 +2415,7 @@ function renderOffers(initial = "") {
         el("div", { cls: "card empty" }, [
           node("div", t("hs.empty")),
           node("p", t("hs.emptyHint"), "small"),
+          ...(!offers.length ? [el("p", {cls:"small",testid:"empty-availability-hint",text:t("hs.emptyAvailabilityHint")})] : []),
         ]),
       );
       return;
@@ -2509,7 +2518,7 @@ function offerDetail(o) {
       "İptal ve ödeme koşulları: " +
         termsText(o.cancellationPolicy, o.paymentTerms),
     ),
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    node("p", t("booking.totalLabel") + " " + money(o.total, o.currency)),
   ]);
   for (const n of o.nights || [])
     box.append(
@@ -2571,6 +2580,14 @@ function bookingForm(o) {
     "",
     "guest-operationNote",
   );
+  note.querySelector("textarea").required = false;
+  form.addEventListener("invalid", (event) => {
+    const input = event.target;
+    if (input.validity.valueMissing) input.setCustomValidity(t("booking.requiredField"));
+  }, true);
+  form.addEventListener("input", (event) => {
+    if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
+  });
   const submit = el("button", {
       text: "Rezervasyonu oluştur",
       cls: "primary",
@@ -2587,7 +2604,7 @@ function bookingForm(o) {
       "submit-draft-button",
     );
   form.append(
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    node("p", t("booking.totalLabel") + " " + money(o.total, o.currency)),
     guestFields,
     node("h2", "Diğer misafirler"),
     extras,
@@ -2754,8 +2771,9 @@ const choice = (label, name, rows, selected = "") => [
   "select",
   { options: rows, selected },
 ];
-const askInline = (title, action) => {
+const askInline = (title, action, { detail, muted = false } = {}) => {
   const root = el("div", { cls: "notice" }, [node("p", title)]);
+  if (detail) root.append(node("p", detail, muted ? "muted" : ""));
   const controls = el("div", { cls: "actions" }, [
     btn(
       "Onayla",

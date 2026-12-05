@@ -1,10 +1,10 @@
 import { t as tt } from './i18n.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
-export async function finance({view,api,session,message,errText}) {
+export async function finance({view,api,session,message,errText,bed4bookDateRange}) {
   const root=view();root.replaceChildren();
   const make=(tag,text,parent=root)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e};
   const operator=['system_admin','back_office'].includes(session.user?.role);
-  const filters=make('form');filters.className='card';
+  const filters=make('form');filters.className='card finance-filters';
   const book=make('select',undefined,filters);book.setAttribute('aria-label',tt('fin.ledger'));
   const option=(value,label)=>{const e=make('option',label,book);e.value=value};
   option(operator?'operator':'own',operator?tt('fin.operatorLedger'):tt('fin.myLedger'));
@@ -15,9 +15,13 @@ export async function finance({view,api,session,message,errText}) {
       for(const a of items)if(a.type==='master')option(a.id,a.name);
     }catch(e){message(errText(e))}
   }
-  const from=make('input',undefined,filters);from.type='date';from.setAttribute('aria-label',tt('fin.from'));
-  const to=make('input',undefined,filters);to.type='date';to.setAttribute('aria-label',tt('fin.to'));
-  const submit=make('button',tt('fin.filter'),filters);submit.type='submit';
+  const dateField=key=>{const label=make('label',undefined,filters);const input=make('input',undefined,label);input.type='text';input.setAttribute('aria-label',tt(key));bed4bookDateRange(input,{historical:true,singleDate:key});return input;};
+  const from=dateField('fin.startDate'),to=dateField('fin.endDate');
+  const clear=make('button',tt('fin.clearDates'),filters);clear.type='button';clear.className='ghost';
+  clear.onclick=()=>{from.value='';to.value='';};
+  const submit=make('button',tt('fin.filter'),filters);submit.type='submit';submit.className='primary';
+  filters.insertBefore(submit,clear);
+  const ledgerLabel=value=>['ai_provider_payable','ai_provider_expense','expense'].includes(value)?tt('fin.code.'+value):value;
   const balanceSection=make('section');balanceSection.className='card';
   const ledgerSection=make('section');ledgerSection.className='card';
   const amount=(value,currency)=>Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
@@ -49,7 +53,7 @@ export async function finance({view,api,session,message,errText}) {
       const b=table(balanceSection,[tt('fin.party'),tt('fin.currency'),tt('fin.debit'),tt('fin.credit'),tt('fin.balance')]);
       for(const x of balances.items){
         const tr=make('tr',undefined,b);
-        cell(tr,x.party_name||x.party_kind);cell(tr,x.currency);
+        cell(tr,ledgerLabel(x.party_name||x.party_kind));cell(tr,x.currency);
         financialCell(tr,x.debit,x.currency);financialCell(tr,x.credit,x.currency);
         financialCell(tr,x.balance,x.currency);
       }
@@ -58,8 +62,8 @@ export async function finance({view,api,session,message,errText}) {
       for(const e of ledger.entries)for(const x of e.lines){
         const tr=make('tr',undefined,l);
         cell(tr,new Date(e.postedAt).toLocaleDateString('en-GB'));
-        cell(tr,e.bookingNo||'—');cell(tr,e.description||e.kind);
-        cell(tr,x.party||x.partyKind);
+        cell(tr,e.bookingNo||'—');cell(tr,ledgerLabel(e.description||e.kind));
+        cell(tr,ledgerLabel(x.party||x.partyKind));
         financialCell(tr,x.debit,e.currency);financialCell(tr,x.credit,e.currency);
       }
       if(!ledger.entries.length)make('p',tt('fin.noEntries'),ledgerSection);

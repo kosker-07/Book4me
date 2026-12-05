@@ -1210,3 +1210,25 @@ body.app-stage{--glass-blur:20px}
 /* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
 .otp-security .otp-step{margin-top:var(--space-4,16px)}
 .otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
+
+/* #1610: keep the original logo separate from mobile controls. */
+@media(max-width:600px){
+  .topbar,.topbar.scrolled{height:109px;min-height:109px;background:#09090c;padding:0 8px;}
+  .topbar > .nav{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px 48px;gap:4px;align-content:center;}
+  .topbar .logo-link{grid-column:1;grid-row:1;max-width:none;width:100%;height:48px;background:url("./assets/bed4book-logo.png") left center/contain no-repeat;}
+  .topbar #menuToggle{grid-column:2;grid-row:1;justify-self:end;}
+  .topbar .topright{grid-column:1/-1;grid-row:2;justify-content:flex-end;gap:4px;min-width:0;}
+  .sidebar{top:109px;}
+  .layout,.login-wrap{min-height:calc(100vh - 109px);}
+}
+
+/* #1610 compact finance filters */
+.finance-filters{display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:nowrap;}
+.finance-filters select,.finance-filters input,.finance-filters>button{min-height:32px;height:32px;font-size:13px;padding:4px 8px;}
+.finance-filters select,.finance-filters .b4b-date-anchor{min-width:0;flex:1;}
+.finance-filters .b4b-date-anchor input{width:100%;}
+.finance-filters>button{flex-shrink:0;}
+@media(max-width:600px){.finance-filters{flex-wrap:wrap;}.finance-filters .b4b-date-anchor{flex-basis:100%;}}
+
+/* Finance calendar must paint above sibling glass cards while open. */
+.finance-filters:has(.b4b-calendar:not([hidden])){position:relative;z-index:5;}
