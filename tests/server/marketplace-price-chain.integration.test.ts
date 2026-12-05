@@ -122,6 +122,18 @@ test("T3 distribution-rule sale: net 100 + 10% margin + 20% buyer markup = 132.0
   }
 });
 
+test("T3/T5 cross-DMC search does not expose the seller DMC name or agency ID", { skip }, async () => {
+  const w = await seed();
+  await openMarketplace(w);
+  const denied = await request("POST", "/api/agency/searches", w.t.masterB, {});
+  assert.equal(denied.status, 403, "agency search is not a direct DMC-admin route");
+  const quote = await search(w.t.subB, w);
+  const result = JSON.stringify(quote).toLowerCase();
+  assert.ok(!result.includes("seller dmc alpha"), "marketplace quote leaks the seller name");
+  assert.ok(!result.includes(w.dmc.a), "marketplace quote leaks the seller agency ID");
+  assert.equal(quote.hotel.name, "Chain Hotel", "hotel name remains visible");
+});
+
 test("T5 proforma shows only the total: no net, margin, fee line or DMC name", { skip }, async () => {
   const w = await seed();
   await openMarketplace(w);

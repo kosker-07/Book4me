@@ -352,7 +352,7 @@ for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 
   });
 }
 
-let revisionTenantA, revisionTenantB, ownRevisionEvidence;
+let revisionTenantA, revisionTenantB, revisionA, revisionB;
 await run("create two synthetic DMC revision accounts", { locale: "en-US" }, async page => {
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname));
   await signIn(page, EMAIL, PASSWORD);
@@ -390,20 +390,35 @@ await run("create two synthetic DMC revision accounts", { locale: "en-US" }, asy
   }
 });
 
-await run("real Excel revision own DMC", { locale: "en-US", viewport: { width: 1280, height: 900 }, acceptDownloads: true }, async page => {
-  ownRevisionEvidence = await verifyBrowserRevision(page, "en", revisionTenantA);
+await run("real Excel revision own DMC A", { locale: "en-US", viewport: { width: 1280, height: 900 }, acceptDownloads: true }, async page => {
+  revisionA = await verifyBrowserRevision(page, "en", revisionTenantA);
 });
 
-await run("foreign DMC cannot read or change Excel revision", { locale: "en-US" }, async page => {
+await run("real Excel revision own DMC B", { locale: "en-US", viewport: { width: 1280, height: 900 }, acceptDownloads: true }, async page => {
+  revisionB = await verifyBrowserRevision(page, "en", revisionTenantB);
+  assert.notEqual(revisionA.contractId, revisionB.contractId);
+});
+
+async function verifyForeignRevisionDenied(page, account, own, foreign) {
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname));
-  await signIn(page, revisionTenantB.email, revisionTenantB.password);
+  await signIn(page, account.email, account.password);
   await page.locator("#app").waitFor({ state: "visible" });
   const session = await page.request.get(BASE + "/api/auth/session");
   assert.equal(session.status(), 200);
   const me = await session.json();
   assert.equal(me.role, "master_agency");
-  assert.equal(me.agencyId, revisionTenantB.agencyId);
-  const {contractId, revisionId, version, workbook} = ownRevisionEvidence;
+  assert.equal(me.agencyId, account.agencyId);
+  const {contractId, revisionId, version, workbook} = foreign;
+  const ownContract = await page.request.get(BASE + "/api/admin/contracts/" + own.contractId);
+  assert.equal(ownContract.status(), 200);
+  const otherContract = await page.request.get(BASE + "/api/admin/contracts/" + contractId);
+  assert.equal(otherContract.status(), 404);
+  assert.equal((await otherContract.json()).error, "NOT_FOUND");
+  const ledger = await page.request.get(BASE + "/api/contracts/imports");
+  assert.equal(ledger.status(), 200);
+  const items = (await ledger.json()).items;
+  assert.ok(items.some(item => item.id === own.revisionId));
+  assert.equal(items.some(item => item.id === revisionId), false);
   const root = BASE + "/api/admin/contracts/" + contractId + "/excel-revision-";
   const headers = { "X-Requested-With": "bed4book" };
   const compare = await page.request.post(root + "preview", {headers:{...headers,"Content-Type":"application/octet-stream"},data:workbook});
@@ -416,7 +431,13 @@ await run("foreign DMC cannot read or change Excel revision", { locale: "en-US" 
   }
   const original = await page.request.get(BASE + "/api/contracts/import/" + revisionId + "/original");
   assert.equal(original.status(), 404, "foreign tenant cannot download the archive");
-});
+}
+for (const direction of ["A to B", "B to A"]) {
+  await run("foreign DMC isolation " + direction, { locale: "en-US" }, async page => {
+    if (direction === "A to B") await verifyForeignRevisionDenied(page, revisionTenantA, revisionA, revisionB);
+    else await verifyForeignRevisionDenied(page, revisionTenantB, revisionB, revisionA);
+  });
+}
 
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
 // invokes only this file, so chaining keeps the new checks in CI without a workflow edit.
