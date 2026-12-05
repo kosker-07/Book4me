@@ -77,10 +77,49 @@ function showPreview(ctx,root,data){
   const {card,btn,api,message}=ctx,checks=[];
   const skipped=data.skipped?.length?node('p','Okunmayan sayfalar: '+data.skipped.map(s=>s.sheet).join(', '),'muted small'):node('span');
   const terms=termsForm();
+  const anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
+  let reviewRequired=data.priceReview?.state==='required';
+  let reviewed=data.priceReview?.state==='approved';
+  const review=node('div');
+  const approve=btn(t('ci.approvePriceReview'),async()=>{
+    approve.disabled=true;
+    try{
+      await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{approve:true}});
+      reviewRequired=false;
+      reviewed=true;
+      approve.hidden=true;
+      message('');
+      save.click();
+    }catch(e){say(ctx,e)}finally{approve.disabled=false}
+  },false,'import-price-review-approve');
+  approve.hidden=!reviewRequired;
+  if(anomalies.length){
+    review.dataset.testid='import-price-review';
+    review.append(node('p',t('ci.priceReviewWarning'),'danger'));
+    const list=node('ul');
+    for(const a of anomalies){
+      const p=a.price;
+      const reference=t(a.method==='approved'?'ci.priceReviewPrior':'ci.priceReviewPeers');
+      const examples=a.examples.map(x=>x.room+' '+x.cell.amount+' '+x.cell.currency+' ('+x.cell.source.sheet+'!'+x.cell.source.cell+')').join(', ');
+      list.append(node('li',a.hotel+' / '+a.room+' · '+p.from+' → '+p.to+' · '+p.combination.label+' · '+p.source.sheet+'!'+p.source.cell+
+        ' · '+p.amount+' '+p.currency+' / '+reference+' '+a.reference+' '+p.currency+' ('+a.deviationPercent+'%) · '+examples));
+    }
+    review.append(list,approve);
+  }
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
-    save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
-      const result=done(r);result.append(originalLink(data.importId));root.replaceChildren(card(t('ci.saved'),result));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
-  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped,originalLink(data.importId));return d})()),
+    save.disabled=true;try{
+      if(!reviewed && anomalies.some(a=>hotels.includes(a.hotelIndex))){
+        const request=await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{request:true}});
+        reviewed=request.priceReview?.state==='approved';
+        if(!reviewed){reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));return}
+      }
+      const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
+      const result=done(r);result.append(originalLink(data.importId));root.replaceChildren(card(t('ci.saved'),result));message('')}catch(e){
+      if(e.code==='CONTRACT_PRICE_REVIEW_REQUIRED'||e.message==='CONTRACT_PRICE_REVIEW_REQUIRED'){
+        reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));
+      }else say(ctx,e);
+    }finally{save.disabled=false}},true,'import-confirm');
+  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped,originalLink(data.importId),review);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
 }
 
