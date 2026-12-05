@@ -49,13 +49,19 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     return nights.some(n => inWindow(n, o.stayFrom, o.stayTo));
   });
   const pctOffers = eligible.filter(o => Number.isFinite(Number(o.pct)) && Number(o.pct) > 0);
-  const pool = pctOffers.length ? pctOffers : eligible;
-  const best = pool.reduce<SpecialOffer | null>((cur, o) => {
+  if (pctOffers.length) {
+    return pctOffers.reduce<SpecialOffer | null>((cur, o) => {
+      if (!cur) return o;
+      const a = Number(o.pct), b = Number(cur.pct);
+      return a > b || (a === b && o.id < cur.id) ? o : cur;
+    }, null);
+  }
+  const amountOffers = eligible.filter(o => Number.isFinite(Number(o.amount)) && Number(o.amount) > 0);
+  return amountOffers.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct), b = Number(cur.pct);
+    const a = Number(o.amount), b = Number(cur.amount);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
-  return best;
 }
 
 /** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net. */
