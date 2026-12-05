@@ -11,7 +11,7 @@ import { yieldTools } from "../tools/yield";
 const READ = ["getBooking","listBookings","getAgencySummary","getInboxEmail","listOpenApprovals","getDailyStats",
   "listTodayBookings","listDmcCredit","listCriticalAllotment","getFinanceSummary","findRecord"] as const;
 const TOOL_MAP: Record<PlatformAgentId, readonly string[]> = {
-  "owner-assistant": [...READ,"flagBooking"],
+  "owner-assistant": [...READ,"flagBooking","exportReport"],
   reservations: [...READ,"changeBookingStatus","flagBooking","draftReply"],
   accounting: [...READ,"requestRefund","draftReply"],
   contracts: [...READ,"draftReply"],

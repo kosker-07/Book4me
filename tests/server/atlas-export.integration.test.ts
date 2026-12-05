@@ -262,77 +262,95 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
     });
   }
 
-  test("S1-118d HTTP: the ATLAS answer serializes a downloadable card owned by the asking actor", { skip }, async () => {
+  test("S1-118d HTTP: the ATLAS answer serializes a downloadable card owned by the asking actor", async () => {
     const w = await world();
-    const { default: express } = await import("express");
-    const { createOwnerAssistantRouter } = await import("../../server/ai/owner-routes");
-    const { runAgent } = await import("../../server/ai/runtime");
-    const { pgRunStore } = await import("../../server/ai/store");
-    const { once } = await import("node:events");
-    const local = express();
-    local.use(express.json());
-    let ownerCalls = 0;
-    let modelCalls = 0;
+    const savedAgent = (await pool.query("SELECT enabled, daily_token_budget FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+    const savedSettings = (await pool.query("SELECT ai_daily_token_ceiling, ai_daily_eur_cap FROM platform_settings WHERE id=1")).rows[0];
+    await pool.query("UPDATE ai_agents SET enabled=true, daily_token_budget=2000000 WHERE id='owner-assistant'");
+    await pool.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+
+    const realFetch = globalThis.fetch;
     const report = { report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } };
-    local.use(createOwnerAssistantRouter(async (db, id, input) => {
-      ownerCalls++;
-      assert.equal(id, "owner-assistant");
-      assert.equal(input.trigger, "owner_question");
-      assert.deepEqual(input.actor, { sub: w.uid.admin, role: "system_admin", agencyId: null });
-      let turn = 0;
-      const agent = { id, model: "fake-model", system: "", enabled: true,
-        dailyTokenBudget: Number.MAX_SAFE_INTEGER, tools: platformTools(db) };
-      return runAgent({ store: pgRunStore(db), model: {
-        async complete() {
-          modelCalls++;
-          if (input.prompt === "raporu dosya olarak ver" && ++turn === 1) {
-            return { content: [{ type: "tool_use", id: "http_export", name: "exportReport", input: report }],
-              stopReason: "tool_use", inputTokens: 1, outputTokens: 1 };
-          }
-          return { content: [{ type: "text", text: "tamam" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 };
-        },
-      } }, agent, { tenantId: null, trigger: input.trigger, prompt: input.prompt, actor: input.actor });
-    }));
-    const fixtureServer = local.listen(0, "127.0.0.1");
+    let turn = 0;
+    globalThis.fetch = (async (url: any, init: any) => {
+      const u = String(url);
+      if (u.includes("deepseek")) {
+        turn++;
+        if (turn === 1) {
+          return new Response(JSON.stringify({
+            choices: [{ message: {
+              tool_calls: [{ id: "call_export", function: { name: "exportReport", arguments: JSON.stringify(report) } }],
+              finish_reason: "tool_calls"
+            } }],
+            usage: { prompt_tokens: 10, completion_tokens: 5 }
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: "tamam", finish_reason: "stop" } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 }
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return realFetch(url, init);
+    }) as typeof fetch;
+
+    const savedEnv = { key: process.env.DEEPSEEK_API_KEY, provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL };
+    process.env.DEEPSEEK_API_KEY = "sk-deepseek-atlas-export-test";
+    delete process.env.AI_PROVIDER;
+    delete process.env.AI_MODEL;
+
     try {
-      await once(fixtureServer, "listening");
-      const origin = "http://127.0.0.1:" + (fixtureServer.address() as AddressInfo).port;
-      const post = async (question: string) => {
-        const response = await fetch(origin + "/api/ai/assistant/ask", {
-          method: "POST", headers: { authorization: "Bearer " + w.t.admin, "content-type": "application/json" },
-          body: JSON.stringify({ question }),
-        });
-        assert.equal(response.status, 200);
-        return await response.json() as any;
-      };
-      const answer = await post("raporu dosya olarak ver");
-      assert.equal(answer.status, "done", JSON.stringify(answer));
-      assert.equal(answer.answer, "tamam");
-      assert.ok(answer.runId);
-      assert.equal(answer.files.length, 1);
-      const card = answer.files[0];
-      assert.equal(card.format, "xlsx");
-      assert.equal(card.filters.from, report.filters.from);
-      assert.equal(card.filters.to, report.filters.to);
-      assert.ok(card.rowCount >= 2);
-      assert.ok(Number.isFinite(Date.parse(card.expiresAt)));
-      assert.match(card.downloadUrl, /^\/api\//);
-      const rows = await exportFiles();
-      assert.equal(rows.length, 1);
-      assert.equal(rows[0].user_id, w.uid.admin);
-      const file = await download(card.downloadUrl, w.t.admin!);
-      assert.equal(file.status, 200);
-      assert.match(file.type, /spreadsheetml/);
-      assert.deepEqual(file.buf, rows[0].body);
-      const plain = await post("yalnızca metinle yanıtla");
-      assert.equal(plain.status, "done", JSON.stringify(plain));
-      assert.equal(plain.answer, "tamam");
-      assert.equal(Object.hasOwn(plain, "files"), false, "a later text answer must not carry the earlier file");
-      assert.equal((await exportFiles()).length, 1);
-      assert.equal(ownerCalls, 2);
-      assert.equal(modelCalls, 3);
+      const { default: express } = await import("express");
+      const { createOwnerAssistantRouter } = await import("../../server/ai/owner-routes");
+      const { once } = await import("node:events");
+      const local = express();
+      local.use(express.json());
+      local.use(createOwnerAssistantRouter());
+      const fixtureServer = local.listen(0, "127.0.0.1");
+      try {
+        await once(fixtureServer, "listening");
+        const origin = "http://127.0.0.1:" + (fixtureServer.address() as AddressInfo).port;
+        const post = async (question: string) => {
+          const response = await fetch(origin + "/api/ai/assistant/ask", {
+            method: "POST", headers: { authorization: "Bearer " + w.t.admin, "content-type": "application/json" },
+            body: JSON.stringify({ question }),
+          });
+          assert.equal(response.status, 200);
+          return await response.json() as any;
+        };
+        const answer = await post("raporu dosya olarak ver");
+        assert.equal(answer.status, "done", JSON.stringify(answer));
+        assert.equal(answer.answer, "tamam");
+        assert.ok(answer.runId);
+        assert.equal(answer.files.length, 1);
+        const card = answer.files[0];
+        assert.equal(card.format, "xlsx");
+        assert.equal(card.filters.from, report.filters.from);
+        assert.equal(card.filters.to, report.filters.to);
+        assert.ok(card.rowCount >= 2);
+        assert.ok(Number.isFinite(Date.parse(card.expiresAt)));
+        assert.match(card.downloadUrl, /^\/api\//);
+        const rows = await exportFiles();
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].user_id, w.uid.admin);
+        const file = await download(card.downloadUrl, w.t.admin!);
+        assert.equal(file.status, 200);
+        assert.match(file.type, /spreadsheetml/);
+        assert.deepEqual(file.buf, rows[0].body);
+        const plain = await post("yalnızca metinle yanıtla");
+        assert.equal(plain.status, "done", JSON.stringify(plain));
+        assert.equal(plain.answer, "tamam");
+        assert.equal(Object.hasOwn(plain, "files"), false, "a later text answer must not carry the earlier file");
+        assert.equal((await exportFiles()).length, 1);
+      } finally {
+        await new Promise<void>((resolve, reject) => fixtureServer.close(error => error ? reject(error) : resolve()));
+      }
     } finally {
-      await new Promise<void>((resolve, reject) => fixtureServer.close(error => error ? reject(error) : resolve()));
+      globalThis.fetch = realFetch;
+      if (savedEnv.key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = savedEnv.key;
+      if (savedEnv.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = savedEnv.provider;
+      if (savedEnv.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = savedEnv.model;
+      await pool.query("UPDATE ai_agents SET enabled=$1, daily_token_budget=$2 WHERE id='owner-assistant'", [savedAgent.enabled, savedAgent.daily_token_budget]);
+      await pool.query("UPDATE platform_settings SET ai_daily_token_ceiling=$1, ai_daily_eur_cap=$2 WHERE id=1", [savedSettings.ai_daily_token_ceiling, savedSettings.ai_daily_eur_cap]);
     }
   });
 

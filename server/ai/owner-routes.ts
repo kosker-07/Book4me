@@ -20,7 +20,7 @@ router.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,nex
       if(typeof question!=="string"||!question.trim()||question.length>4000)
         return res.status(400).json({error:"INVALID_QUESTION"});
       const result=await runTenantAssistant(pool,tenantId,{trigger:"assistant",prompt:question.trim()});
-      return res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
+      return res.json({runId:result.runId,status:result.status,answer:result.text,...(result.files?{files:result.files}:{}),...(result.error?{error:result.error}:{})});
     }
     if(req.auth?.role!=="system_admin")
       return res.status(403).json({error:"FORBIDDEN"});
