@@ -724,7 +724,8 @@ test("T17 database lifecycle: every migration is applied and a rerun finds nothi
   // Rerun the runner itself: it must report success and add no rows (nothing pending).
   const before = recordedNames.length;
   const { execFileSync } = await import("node:child_process");
-  execFileSync("npx", ["tsx", "server/migrate.ts"], { env: process.env, stdio: "pipe" });
+  // Load the same TypeScript entry point without the tsx CLI's Unix IPC socket.
+  execFileSync(process.execPath, ["--import", "tsx", "server/migrate.ts"], { env: process.env, stdio: "pipe" });
   const after = (await pool.query("SELECT count(*)::int AS c FROM schema_migrations")).rows[0].c;
   assert.equal(after, before, "a second run applies nothing");
 });
