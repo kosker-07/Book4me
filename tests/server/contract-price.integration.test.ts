@@ -78,6 +78,7 @@ beforeEach(async () => {
   await pool.query("DELETE FROM bookings");
   await pool.query("DELETE FROM special_offers WHERE cascades_on IS NOT NULL");
   await pool.query("DELETE FROM special_offers");
+  await pool.query("UPDATE inventory_daily SET reserved = 0");
 });
 
 type Extra = { pct?: number; amount?: number; combineGroup?: string; applyOrder?: number; cascadesOn?: string; type?: string; minNights?: number };
@@ -130,6 +131,53 @@ test("S1-380 offers without a combination rule keep the single best one", { skip
   await add({ pct: 10 });
   await add({ pct: 15 });
   await sold("93.50", "187.00");
+});
+
+test("S1-380 the booked offer stack is stored and a changed stack refuses book and submit", { skip }, async () => {
+  const eb = await add({ type: "early_booking", pct: 20, combineGroup: "eb", applyOrder: 1 });
+  const longStay = await add({ type: "long_stay", pct: 10, combineGroup: "other", applyOrder: 2 });
+  const quote = async () => (await search()).body.results.find((r: any) => r.hotel.id === HOTEL).quoteId;
+  const changed = (r: Awaited<ReturnType<typeof call>>) => {
+    assert.equal(r.status, 409, r.raw);
+    assert.deepEqual([r.body.error, r.body.reason], ["PRICE_CHANGED", "SPECIAL_OFFER_CHANGED"], r.raw);
+  };
+  const quoteId = await quote();
+  const kept = await draft(await quote());
+  assert.equal(kept.status, 201, kept.raw);
+  const snap = (await pool.query("SELECT special_offer_stack FROM booking_price_snapshots WHERE booking_id=$1", [kept.body.id])).rows[0];
+  assert.deepEqual(snap.special_offer_stack, [{ id: eb, pct: 20, order: 1 }, { id: longStay, pct: 10, order: 2 }]);
+  await pool.query("UPDATE special_offers SET active=false WHERE id=$1", [longStay]);
+  changed(await book(quoteId));
+  changed(await call("POST", `/api/agency/bookings/${kept.body.id}/submit`, {}, token));
+});
+
+test("S1-380 a combine group cannot mix percent and amount offers", { skip }, async () => {
+  const refused = (r: Awaited<ReturnType<typeof call>>) => {
+    assert.equal(r.status, 400, r.raw);
+    assert.equal(r.body.error, "INVALID_SPECIAL_OFFER", r.raw);
+  };
+  await add({ pct: 10, combineGroup: "mix" });
+  refused(await create({ amount: 5, combineGroup: "mix" }));
+  await add({ pct: 10 });
+  refused(await create({ amount: 5 }));
+  const other = await add({ amount: 5, combineGroup: "money" });
+  refused(await call("PATCH", `/api/admin/special-offers/${other}`, { combineGroup: "mix" }, dmc));
+});
+
+test("S1-380 an offer of one contract does not discount another contract on the same room", { skip }, async () => {
+  const offer = await add({ pct: 20 });
+  const own = (await pool.query("SELECT contract_id FROM contract_rate_plans WHERE rate_plan_id=$1", [RP])).rows[0].contract_id;
+  await pool.query("UPDATE special_offers SET contract_id=$2 WHERE id=$1", [offer, own]);
+  await sold("88.00", "176.00");
+  await pool.query("DELETE FROM bookings");
+  const second = (await pool.query(`INSERT INTO hotel_contracts(hotel_id,code,name,currency,seller_legal_name,status)
+    SELECT hotel_id,'S380-B','Second',currency,seller_legal_name,'active' FROM hotel_contracts WHERE id=$1 RETURNING id`, [own])).rows[0].id;
+  await pool.query("UPDATE contract_rate_plans SET contract_id=$2 WHERE rate_plan_id=$1", [RP, second]);
+  try {
+    await sold("110.00", "220.00");
+  } finally {
+    await pool.query("UPDATE contract_rate_plans SET contract_id=$2 WHERE rate_plan_id=$1", [RP, own]);
+  }
 });
 
 test("S1-380 the offer rule is validated: one of percent or amount, a base offer of the same hotel", { skip }, async () => {

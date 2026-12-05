@@ -14,7 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, 
 import { addDays, CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { searchState } from "./search-state";
-import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
+import { applyOfferToNet, bestOffer, offerIds, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -322,7 +322,7 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
  *  the flex window still loads its own union. */
 const SEARCH_SPARES_SQL = `SELECT
     (SELECT coalesce(json_agg(json_build_object('id', s.id, 'hotel_id', s.hotel_id, 'type', s.type, 'pct', coalesce(s.pct, 0)::text,
-            'amount', s.amount::text, 'combine_group', s.combine_group, 'apply_order', s.apply_order, 'cascades_on', s.cascades_on,
+            'amount', s.amount::text, 'contract_id', s.contract_id, 'combine_group', s.combine_group, 'apply_order', s.apply_order, 'cascades_on', s.cascades_on,
             'min_nights', s.min_nights, 'stay_from', s.stay_from::text, 'stay_to', s.stay_to::text,
             'sale_from', s.sale_from::text, 'sale_to', s.sale_to::text, 'active', s.active,
             'room_ids', ARRAY(SELECT sr.room_id FROM special_offer_rooms sr WHERE sr.special_offer_id = s.id))), '[]'::json)
@@ -342,7 +342,7 @@ async function loadSearchSpares(db: { query: PoolClient["query"] }, hotelIds: re
   for (const r of ((spare as any)?.offers ?? []) as any[]) {
     const offer: SpecialOffer = { id: r.id, type: r.type, pct: r.pct, amount: r.amount, combineGroup: r.combine_group,
                                   applyOrder: r.apply_order, cascadesOn: r.cascades_on, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
-                                  saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids };
+                                  saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids, contractId: r.contract_id };
     const list = byHotel.get(r.hotel_id);
     if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
   }
@@ -637,7 +637,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const signStart = performance.now();
       const quoteId = signQuote({
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
-          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id } : {}),
+          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id, specialOfferIds: w.specialOfferIds } : {}),
           totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
@@ -747,7 +747,7 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
   if (!hotelIds.length) return byHotel;
   const rows = (await db.query(
     `SELECT s.id, s.hotel_id, s.type, coalesce(s.pct, 0)::text AS pct, s.amount::text AS amount, s.combine_group,
-            s.apply_order, s.cascades_on, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
+            s.apply_order, s.cascades_on, s.contract_id, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
             s.sale_from::text AS sale_from, s.sale_to::text AS sale_to, s.active,
             ARRAY(SELECT r.room_id FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS room_ids
        FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])`, [hotelIds])).rows;
@@ -755,7 +755,7 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
     const offer: SpecialOffer = {
       id: r.id, type: r.type, pct: r.pct, amount: r.amount, combineGroup: r.combine_group, applyOrder: r.apply_order,
       cascadesOn: r.cascades_on, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
-      saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids
+      saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids, contractId: r.contract_id
     };
     const list = byHotel.get(r.hotel_id);
     if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
@@ -763,10 +763,18 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
   return byHotel;
 }
 
-async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string, checkIn: string, checkOut: string) {
-  const byHotel = await loadSpecialOffers(client, [hotelId]);
-  return bestOffer(byHotel.get(hotelId) ?? [], roomId, checkIn, checkOut, todayUtc());
+async function bestOfferFor(client: PoolClient, sale: Pick<Sale, "hotelId" | "roomId" | "contractId">, checkIn: string, checkOut: string) {
+  const byHotel = await loadSpecialOffers(client, [sale.hotelId]);
+  return bestOffer(byHotel.get(sale.hotelId) ?? [], sale.roomId, checkIn, checkOut, todayUtc(), sale.contractId);
 }
+
+/** The offers now applying must be exactly the ones the price was made with, in the same order. */
+function assertSameOffers(offer: SpecialOffer | null, priced: readonly string[]) {
+  if (offerIds(offer).join() !== priced.join()) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
+}
+/** Offer ids frozen in a snapshot; rows without a stack carry only the single id. */
+const snapshotOfferIds = (snap: { special_offer_id: string | null; special_offer_stack: { id: string }[] | null }): string[] =>
+  snap.special_offer_stack?.map(o => o.id) ?? (snap.special_offer_id ? [snap.special_offer_id] : []);
 
 /** The agency's active publication of exactly this rate plan, or 404. */
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
@@ -855,7 +863,7 @@ function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | nul
 async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: string, checkIn: string, checkOut: string,
                              rooms: number, sale: Sale, expectedTotalMinor: number, occupancies?: RoomOcc[] | null) {
   const digits = sale.minorUnits;
-  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
+  const offer = await bestOfferFor(client, sale, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
@@ -906,7 +914,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
 
 /** The current price of the quoted nights without touching inventory (used for drafts). */
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
-  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
+  const offer = await bestOfferFor(client, sale, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const rows = (await client.query(
     `SELECT price::text AS price, stay_date::text AS stay_date, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
@@ -932,13 +940,15 @@ async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, 
     `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id, nationalities,
         eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
         payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount,
-        special_offer_id, special_offer_pct)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        special_offer_id, special_offer_pct, special_offer_stack)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb)`,
     [bookingId, sale.contractId, sale.contractCode, sale.contractName, sale.sellerLegalName, ratePlanId, nationalities,
      JSON.stringify(eligibility.matches), sale.currency, sale.minorUnits, formatMinor(totalMinor, sale.minorUnits),
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
-     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null]);
+     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null,
+     offer ? JSON.stringify((offer.stack ?? [offer]).map(o => ({ id: o.id,
+       ...(o.amount != null ? { amount: Number(o.amount) } : { pct: Number(o.pct) }), order: Number(o.applyOrder ?? 0) }))) : null]);
 }
 
 /** The credit line a new booking would cross, and who decides it. A sub-agency's own limit belongs to its DMC;
@@ -1047,8 +1057,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const sale = await publishedSale(client, agencyId, q.ratePlanId); // re-check only the quoted winner
       if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
       // S1 SPO: the offer that priced the quote must still be the best offer now; otherwise the price changed.
-      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut);
-      if ((offer?.id ?? null) !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
+      const offer = await bestOfferFor(client, sale, q.checkIn, q.checkOut);
+      assertSameOffers(offer, q.specialOfferIds ?? (q.specialOfferId ? [q.specialOfferId] : []));
       sale.specialOffer = offer;
       if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren + sale.maxInfants)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
@@ -1127,7 +1137,7 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
         throw httpError(409, "ONLY_DRAFT_CAN_BE_SUBMITTED", { status: own.rows[0].status });
       }
       const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id, special_offer_id
+        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id, special_offer_id, special_offer_stack
            FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
       if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE"); // draft created before nationality pricing existed
       const sale = await publishedSale(client, agencyId, b.rate_plan_id);
@@ -1142,8 +1152,7 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
       await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
       await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                          String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
-      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out);
-      if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
+      assertSameOffers(await bestOfferFor(client, sale, b.check_in, b.check_out), snapshotOfferIds(snap));
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'draft','pending',$2,'Submitted by sub-agency')",
         [bookingId, req.auth!.sub]);
@@ -1215,7 +1224,7 @@ async function approveCreditBooking(bookingId: string, actorId: string, note: st
     if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
     const snap = (await client.query(
       `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id,
-              payment_eur_per_unit::text AS payment_eur_per_unit
+              payment_eur_per_unit::text AS payment_eur_per_unit, special_offer_id, special_offer_stack
          FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
     if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
     const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
@@ -1227,6 +1236,7 @@ async function approveCreditBooking(bookingId: string, actorId: string, note: st
     await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
     await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                        String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+    assertSameOffers(await bestOfferFor(client, sale, b.check_in, b.check_out), snapshotOfferIds(snap));
     await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
     // S1-035: keep the limit, the exposure and the frozen rate (with its valid time) that the decision was made on.
     const credit = (await client.query(

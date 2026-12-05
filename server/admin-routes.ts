@@ -471,6 +471,18 @@ async function checkCascade(client: PoolClient, id: string, hotelId: string, cas
   if (!ok) throw httpError(400, "INVALID_SPECIAL_OFFER");
 }
 
+/** Offers of one group compete and only the best is given; a percent and an amount cannot be ranked. */
+async function checkGroupKind(client: PoolClient, id: string, hotelId: string, offer: Record<string, any>) {
+  if (offer.combineGroup == null && offer.cascadesOn) return; // its own group
+  // Serialize concurrent writes of one hotel's offers through a write to the parent.
+  await client.query("UPDATE hotels SET status = status WHERE id = $1", [hotelId]);
+  const mixed = (await client.query(
+    `SELECT 1 FROM special_offers WHERE hotel_id = $1 AND id <> $2 AND combine_group IS NOT DISTINCT FROM $3::text
+        AND ($3::text IS NOT NULL OR cascades_on IS NULL) AND (amount IS NULL) <> $4::boolean LIMIT 1`,
+    [hotelId, id, offer.combineGroup ?? null, offer.amount == null])).rowCount;
+  if (mixed) throw httpError(400, "INVALID_SPECIAL_OFFER");
+}
+
 async function replaceSpecialOfferRooms(client: PoolClient, id: string, hotelId: string, roomIds: string[]) {
   const ids = [...new Set(roomIds.map(roomId => roomId.toLowerCase()))];
   await client.query("DELETE FROM special_offer_rooms WHERE special_offer_id = $1", [id]);
@@ -510,6 +522,7 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
       pct: null, amount: null, combineGroup: null, applyOrder: 0, cascadesOn: null, ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
     await checkCascade(client, id, hotelId, offer.cascadesOn);
+    await checkGroupKind(client, id, hotelId, offer);
     try {
       await client.query(
         `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active,
@@ -539,6 +552,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
     await checkCascade(client, id, owner.hotel_id, offer.cascadesOn);
+    await checkGroupKind(client, id, owner.hotel_id, offer);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);

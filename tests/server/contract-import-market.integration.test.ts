@@ -361,11 +361,13 @@ test("S1-380 import Rixos: long stay 5 %/14n and 10 %/21n become rules, honeymoo
   assert.equal(noted(pre, /EXPEDIENT DISCOUNT/)[0]?.reason, "NOT_CHECKED");
 });
 
-test("S1-380 import Sejour: EB 20 % and long stay 5 %/15n; Turbo without a check-in period is missing", { skip }, async () => {
-  const { pre } = await importReference("sejour-xanadu-w2122-sample");
+test("S1-380 import Sejour: long stay 5 %/15n; EB with a 50 % prepayment stays a note; Turbo is missing", { skip }, async () => {
+  const { pre, ok } = await importReference("sejour-xanadu-w2122-sample");
   const rows = await offersInDb();
+  const bound = (await pool.query("SELECT DISTINCT contract_id FROM special_offers")).rows.map((r: any) => r.contract_id);
+  assert.deepEqual(bound, [ok.hotels[0].contractId], "imported offers belong to the imported contract");
   assert.deepEqual(rows.map((r: any) => [r.type, r.pct, r.min_nights, r.combine_group, r.apply_order, r.stay_from, r.stay_to, r.sale_from, r.sale_to]), [
-    ["early_booking", 20, 1, "eb", 1, "2021-11-01", "2022-04-07", "2021-03-05", "2022-04-07"],
+    // CHANGED on purpose (#1682 REJECTED item 1): no early_booking row, its prepayment condition is not checked.
     ["long_stay", 5, 15, "long_stay", 2, "2021-11-01", "2022-04-07", "2021-03-05", "2022-04-07"],
   ]);
   assert.equal(noted(pre, /TURBO BONUS/)[0]?.reason, "MISSING_DATES");
@@ -389,6 +391,13 @@ test("S1-380 Turbo is written on top of EB only when its check-in period covers 
   const narrow = readOffers("S", table([...SALE, "44600", "44658", "0.04"]));
   assert.deepEqual(narrow.rules.map(r => r.type), ["early_booking"]);
   assert.equal(narrow.notes[0]?.reason, "CHECK_IN_PERIOD_NOT_CHECKED");
+});
+
+test("S1-380 an EB with a prepayment condition is only a note, and no Turbo cascades on it", () => {
+  const read = readOffers("S", table([...SALE, "44501", "44658", "0.04"],
+    ["44260", "44658", "44501", "44658", "0.2", "", "", "", "", "0.5"]));
+  assert.deepEqual(read.rules, []);
+  assert.deepEqual(read.notes.map(n => n.reason), ["PAYMENT_CONDITION_NOT_CHECKED", "NO_EARLY_BOOKING"]);
 });
 
 test("S1-380 an EB without parseable dates is missing, and Turbo is not given without it", () => {

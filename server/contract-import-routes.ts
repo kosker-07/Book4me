@@ -178,7 +178,7 @@ async function readExclusions(file: Buffer, hotels: ContractHotel[], groups: Mar
   return { marketExclusions, exclusionQuestions };
 }
 /** S1-380: the contract's checkable discounts, limited to the imported rooms. An identical offer is reused. */
-async function writeOffers(client: PoolClient, hotelId: string, roomIds: string[], plan: HotelPlan, rules: OfferRule[]) {
+async function writeOffers(client: PoolClient, hotelId: string, contractId: string, roomIds: string[], plan: HotelPlan, rules: OfferRule[]) {
   if (!roomIds.length) return 0;
   let written = 0, earlyBooking: string | null = null;
   // The reader lists a base discount before the ones calculated on top of it.
@@ -190,18 +190,18 @@ async function writeOffers(client: PoolClient, hotelId: string, roomIds: string[
     const cascadesOn = rule.onEarlyBooking ? earlyBooking : null;
     if (rule.onEarlyBooking && !cascadesOn) continue;
     const values = [hotelId, rule.type, rule.pct, rule.minNights, stayFrom, stayTo, saleFrom, saleTo,
-      rule.combineGroup, rule.applyOrder, cascadesOn];
+      rule.combineGroup, rule.applyOrder, cascadesOn, contractId];
     const same = (await client.query(
       `SELECT s.id, EXISTS (SELECT 1 FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS limited
          FROM special_offers s
         WHERE s.hotel_id = $1 AND s.type = $2 AND s.pct = $3 AND s.min_nights = $4 AND s.stay_from = $5 AND s.stay_to = $6
           AND s.sale_from = $7 AND s.sale_to = $8 AND s.combine_group = $9 AND s.apply_order = $10
-          AND s.cascades_on IS NOT DISTINCT FROM $11::uuid AND s.active LIMIT 1`, values)).rows[0];
+          AND s.cascades_on IS NOT DISTINCT FROM $11::uuid AND s.contract_id = $12 AND s.active LIMIT 1`, values)).rows[0];
     const id: string = same?.id ?? randomUUID();
     if (!same) {
       await client.query(
         `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to,
-           combine_group, apply_order, cascades_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [id, ...values]);
+           combine_group, apply_order, cascades_on, contract_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [id, ...values]);
       written++;
     }
     // An existing offer with no room list already covers every room.
@@ -513,7 +513,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
           [plan.id, r.dates, r.prices, r.allotments, (r.occupancy ?? []).map(o => o ? JSON.stringify(o) : null), r.minStays ?? [], r.releases ?? []]);
         nightsWritten += r.dates.length;
       }
-      const offers = await writeOffers(client, hotel.id, roomIds, p,
+      const offers = await writeOffers(client, hotel.id, contract.id, roomIds, p,
         (imp.preview.offerRules as OfferRule[][] | undefined)?.[index] ?? []);
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
         market: p.market, nationalityRule, capacityKept, offers });

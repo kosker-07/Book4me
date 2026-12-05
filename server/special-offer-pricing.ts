@@ -22,7 +22,13 @@ export interface SpecialOffer {
   active: boolean;
   /** Linked rooms; empty or missing means every room of the hotel. */
   roomIds?: string[] | null;
+  /** The only contract the offer prices; empty means every contract. */
+  contractId?: string | null;
 }
+
+/** Ids of every offer applied, in calculation order. */
+export const offerIds = (offer: SpecialOffer | null | undefined): string[] =>
+  offer ? (offer.stack ?? [offer]).map(o => o.id) : [];
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -58,10 +64,11 @@ const byStep = (a: SpecialOffer, b: SpecialOffer) => Number(a.applyOrder ?? 0) -
 /** The offers applying to this room and stay: the best of each group (highest percent, then amount, ties to the
  *  lowest id), in calculation order. The first one identifies the result; null when none applies. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
-                          today: string): SpecialOffer | null {
+                          today: string, contractId?: string): SpecialOffer | null {
   const nights = stayNights(checkIn, checkOut);
   const eligible = offers.filter(o => {
     if (o.active === false) return false;
+    if (o.contractId && o.contractId !== contractId) return false;
     if (!inWindow(today, o.saleFrom, o.saleTo)) return false;
     const roomIds = o.roomIds ?? [];
     if (roomIds.length && !roomIds.includes(roomId)) return false;

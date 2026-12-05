@@ -75,10 +75,10 @@ export function readOffers(sheet: string, rows: Rows): { rules: OfferRule[]; not
     }
     if (pct === null || !Number.isInteger(minNights) || minNights < 1) { notes.push({ sheet, row, text: label, reason: "NOT_CHECKED" }); continue; }
     const early = section === "early_booking";
+    // The prepayment that goes with an early booking discount cannot be checked by the price path: note only.
+    if (early && Number(cells.get(10)) > 0) { notes.push({ sheet, row, text: label, reason: "PAYMENT_CONDITION_NOT_CHECKED" }); continue; }
     rules.push({ type: early ? "early_booking" : "long_stay", pct, minNights, stayFrom, stayTo, saleFrom, saleTo,
       combineGroup: early ? "eb" : "long_stay", applyOrder: early ? 1 : 2, onEarlyBooking: false, sheet, row });
-    // The prepayment that goes with an early booking discount is not something the price path can check.
-    if (early && Number(cells.get(10)) > 0) notes.push({ sheet, row, text: label, reason: "PAYMENT_CONDITION_NOT_CHECKED" });
   }
 
   const early = rules.filter(r => r.type === "early_booking");

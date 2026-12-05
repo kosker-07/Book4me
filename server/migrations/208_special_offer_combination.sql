@@ -9,6 +9,11 @@ ALTER TABLE special_offers ADD COLUMN IF NOT EXISTS amount numeric(12,2);
 ALTER TABLE special_offers ADD COLUMN IF NOT EXISTS cascades_on uuid;
 ALTER TABLE special_offers ALTER COLUMN pct DROP NOT NULL;
 
+-- contract_id: the offer prices only that contract's rate plans; NULL = every contract, as before.
+ALTER TABLE special_offers ADD COLUMN IF NOT EXISTS contract_id uuid REFERENCES hotel_contracts(id) ON DELETE CASCADE;
+-- Every offer applied to the booking, in calculation order: [{id, pct|amount, order}].
+ALTER TABLE booking_price_snapshots ADD COLUMN IF NOT EXISTS special_offer_stack jsonb;
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'special_offers'::regclass AND conname = 'special_offers_value_check') THEN
