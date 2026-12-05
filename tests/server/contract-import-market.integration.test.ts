@@ -2,6 +2,9 @@ import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { entries } from "../../server/contract-import/grid-reader";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 
@@ -261,4 +264,68 @@ test("S1-376 the same layout with a different hotel name creates a separate cont
   ]);
   const duplicate = await call("POST", "/api/contracts/import/preview", w.t.masterA, secondFile);
   assert.deepEqual([duplicate.status, duplicate.body.error], [409, "DUPLICATE_IMPORT"]);
+});
+
+// S1-379 (#1581): the contract's excluded markets are enforced; other conditions stay notes.
+const granada = () => readFileSync(join(__dirname, "..", "fixtures", "contract-formats", "granada-okurcalar-s26-middle-east.xlsx"));
+/** The reference workbook with one text replaced, rebuilt as a stored zip. */
+function rewritten(from: string, to: string): Buffer {
+  let hits = 0;
+  const parts = [...entries(granada())].map(([name, body]) => {
+    const text = body.toString();
+    if (name.endsWith(".xml") && text.includes(from)) { hits++; return member(name, text.split(from).join(to)); }
+    return member(name, body.toString());
+  });
+  assert.ok(hits > 0, "the reference text is in the workbook");
+  return Buffer.concat(parts);
+}
+type Q = { id: string; code: string; answerType: string; choices?: string[] };
+const otherAnswers = (questions: Q[]) => questions.filter(q => q.code !== "EXCLUDED_MARKET_UNKNOWN")
+  .map(q => ({ id: q.id, value: q.answerType === "date_range" ? "2027-01-01..2027-01-02" : q.answerType === "currency" ? "EUR" : q.answerType === "choice" ? q.choices![0]! : "1" }));
+async function confirmContract(importId: string, pre: any, extra: { id: string; value: string }[] = []) {
+  const capacities = pre.hotels.flatMap((h: { name: string; capacityMissing: string[] }) =>
+    h.capacityMissing.map(name => ({ hotel: h.name, name, adults: 2 })));
+  return call("POST", `/api/contracts/import/${importId}/confirm`, w.t.masterA, { ...terms, capacities, answers: [...otherAnswers(pre.questions), ...extra] });
+}
+const excludedCodes = async () => (await rulesWithContract()).filter(r => r.rule_type === "exclude").map(r => String(r.country_code).trim()).sort();
+
+test("S1-379 Granada: Iran and Israel are excluded and not eligible, other nationalities are", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, granada());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.deepEqual(pre.body.marketExclusions[0].countries, ["IL", "IR"]);
+  assert.ok(!pre.body.questions.some((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN"));
+  const ok = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["IL", "IR"]);
+  const contractId = (await rulesWithContract())[0].contract_id;
+  for (const code of ["IR", "IL"]) {
+    const e = await eligibility(w.t.masterA, contractId, code);
+    assert.equal(e.body.eligible, false, code);
+    assert.equal(e.body.matches[0].reason, "EXCLUDED", code);
+  }
+  assert.equal((await eligibility(w.t.masterA, contractId, "SA")).body.eligible, true);
+  assert.equal((await eligibility(w.t.masterA, contractId, "SA,IR")).body.eligible, false, "one excluded guest blocks the party");
+});
+
+test("S1-379 an excluded market name that does not resolve is asked and builds no rule until answered", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, rewritten("İSRAİL", "ATLANTİS"));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const asked = pre.body.questions.filter((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN");
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].message, /ATLANTİS/);
+  const refused = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "CONTRACT_UNRESOLVED");
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules"), 0);
+  const ok = await confirmContract(pre.body.importId, pre.body, [{ id: asked[0].id, value: "NOTE" }]);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["IR"]);
+});
+
+test("S1-379 answering the excluded-market question with a country writes that exclusion", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, rewritten("İSRAİL", "ATLANTİS"));
+  const asked = pre.body.questions.find((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN");
+  const ok = await confirmContract(pre.body.importId, pre.body, [{ id: asked.id, value: "CY" }]);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["CY", "IR"]);
 });

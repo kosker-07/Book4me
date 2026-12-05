@@ -35,6 +35,36 @@ export function resolveMarket(cell: string, groups: readonly MarketGroupRef[]): 
   return { kind: "error", code: "MARKET_UNKNOWN", message: `MARKET hücresi tanınmadı: ${raw}. ${MARKET_FORMAT_HINT}` };
 }
 
+// S1-379: the names a contract excludes. Only an explicit list is read — "(İRAN / İSRAİL HARİÇ)" or the
+// value of a "HARİÇ PAZARLAR:" label. A sentence that excludes something else is returned whole, so it is
+// asked; an empty label excludes nothing.
+const EXCLUSION_WORD = /HARİÇ|HARIC|EXCLUDED|EXCLUDE|EXCEPT/i;
+export function excludedMarketNames(text: string, valueOfLabel = ""): string[] {
+  const bracketed = [...text.matchAll(/\(([^()]*)\)/g)].map(m => m[1]!).filter(part => EXCLUSION_WORD.test(part));
+  const labelled = /[:：]/.test(text) ? text.slice(text.search(/[:：]/) + 1).trim() || valueOfLabel : null;
+  const lists = bracketed.length ? bracketed : labelled !== null ? [labelled] : [text];
+  return lists.flatMap(list => list.replace(new RegExp(EXCLUSION_WORD.source, "gi"), " ").split(/[,;/|]|\s+ve\s+|\s+and\s+/i))
+    .map(name => name.trim()).filter(Boolean);
+}
+
+/** Turkish spellings used by the contracts that differ from the English country list. */
+const COUNTRY_ALIASES: Readonly<Record<string, string>> = {
+  ISRAIL: "IL", IRAK: "IQ", SURIYE: "SY", LUBNAN: "LB", URDUN: "JO", MISIR: "EG", RUSYA: "RU", UKRAYNA: "UA",
+  ALMANYA: "DE", INGILTERE: "GB", FRANSA: "FR", ITALYA: "IT", POLONYA: "PL", TURKIYE: "TR", ARNAVUTLUK: "AL",
+  KAZAKISTAN: "KZ", MAKEDONYA: "MK",
+};
+export function resolveExcludedMarket(name: string, countries: readonly { code: string; name: string }[],
+  groups: readonly MarketGroupRef[]): Exclude<MarketResolution, { kind: "none" } | { kind: "error" }> | null {
+  // The dotless ı does not decompose; fold it like the dotted İ so Turkish spellings compare.
+  const fold = (v: string) => foldMarket(v.replace(/ı/g, "i"));
+  const folded = fold(name);
+  const code = folded.length === 2 && isCountryCode(folded) ? folded
+    : countries.find(c => fold(c.name) === folded)?.code.trim() ?? COUNTRY_ALIASES[folded];
+  if (code) return { kind: "country", countryCode: code };
+  const match = groups.find(g => fold(g.code) === folded || fold(g.name) === folded);
+  return match ? { kind: "group", marketGroupId: match.id } : null;
+}
+
 const DAY = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** Strict calendar date: 2027-02-30 is rejected, not rolled into March. */

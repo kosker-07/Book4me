@@ -10,8 +10,9 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel, type GridSource } from "./contract-import/grid-reader";
-import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
+import { COUNTRY_CODES } from "./reference";
+import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, readGridPreview, type ContractHotel, type GridHotel, type GridSource } from "./contract-import/grid-reader";
+import { excludedMarketNames, HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveExcludedMarket, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -139,6 +140,45 @@ const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: {
   questions: (preview.questions ?? []).filter((q) => q.answer == null).length,
   capacityMissing: (preview.capacityMissing ?? []).length,
 });
+const EXCLUDED_UNKNOWN = "EXCLUDED_MARKET_UNKNOWN";
+/** "NOTE" keeps the unresolved name as contract text; a country code writes the exclusion. */
+const EXCLUDED_CHOICES = ["NOTE", ...COUNTRY_CODES];
+type MarketExclusion = { countries: string[]; groups: string[] };
+
+/** S1-379: excluded markets per hotel, aligned with the preview's hotel index. An unresolved name is a
+ *  question and builds no rule by itself. */
+async function readExclusions(file: Buffer, hotels: ContractHotel[], groups: MarketGroupRef[]) {
+  const countries = hotels.some(h => h.markets.excluded.length)
+    ? (await pool.query("SELECT code, name FROM countries")).rows as { code: string; name: string }[] : [];
+  const sheets = countries.length ? parseSheets(file) : [];
+  const exclusionQuestions: { sheet: string; cell: string; code: string; message: string; [extra: string]: unknown }[] = [];
+  const marketExclusions: MarketExclusion[] = hotels.map((hotel, index) => {
+    const found = { countries: new Set<string>(), groups: new Set<string>() };
+    for (const text of hotel.markets.excluded) {
+      let cell = "A1", next = "";
+      for (const [r, cells] of sheets.find(s => s.name === hotel.sheet)?.rows ?? []) {
+        for (const [c, v] of cells) if (v === text) { cell = columnName(c) + r; next = cells.get(c + 1) ?? ""; }
+      }
+      for (const name of excludedMarketNames(text, next)) {
+        const market = resolveExcludedMarket(name, countries, groups);
+        if (market?.kind === "country") found.countries.add(market.countryCode);
+        else if (market) found.groups.add(market.marketGroupId);
+        else {
+          const n = exclusionQuestions.length;
+          exclusionQuestions.push({ sheet: hotel.sheet, cell, id: `${hotel.sheet}!${cell}!${EXCLUDED_UNKNOWN}!${n}`,
+            code: EXCLUDED_UNKNOWN, message: `Excluded market not recognised: ${name}`, answerType: "choice",
+            choices: EXCLUDED_CHOICES, hotel: hotel.name, hotelIndex: index, room: null });
+        }
+      }
+    }
+    return { countries: [...found.countries].sort(), groups: [...found.groups].sort() };
+  });
+  return { marketExclusions, exclusionQuestions };
+}
+/** 1-based column number to the spreadsheet letters. */
+const columnName = (column: number): string =>
+  column > 26 ? columnName(Math.floor((column - 1) / 26)) + columnName((column - 1) % 26 + 1) : String.fromCharCode(64 + column);
+
 const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
   importId: imp.id, sha256: imp.file_sha256, status: imp.status,
   ...Object.fromEntries(Object.entries(imp.preview).filter(([key]) => key !== "sourceHotels")),
@@ -154,6 +194,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let grid;
   let unread: { sheet: string; cell: string; value: string }[] = [];
   let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
+  let contractHotels: ContractHotel[] = [];
   try {
     // S1.36: one reader per layout. The five contract formats and the SEJOUR family that shares
     // their layout go through the layout-free reader; only a workbook none of those formats matches
@@ -163,6 +204,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
       const contract = readContract(file);
       if (contract.hotels.length) {
         grid = contractToGrid(contract);
+        contractHotels = contract.hotels;
         unread = contract.hotels.flatMap((h) => h.unread);
         // The grid carries the questions the adapter had to ask; the reader's own list is copied
         // into it unchanged, so nothing is asked twice.
@@ -187,13 +229,16 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let fileName = String(req.headers["x-file-name"] ?? "");
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
   fileName = fileName.slice(0, 200);
+  const { marketExclusions, exclusionQuestions } = await readExclusions(file, contractHotels, groups);
+  questions.push(...exclusionQuestions);
   // S1-375: compute capacityMissing for the preview so confirm can enforce it
   // Flag all rooms where capacity is missing (null), regardless of max_text presence
   const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing, marketExclusions })])).rows[0].id;
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
+    marketExclusions,
     unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
 
@@ -363,6 +408,20 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
            VALUES ($1,$2,'include',$3::char(2),$4::uuid,$5) RETURNING id`,
           [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub])).rows[0].id;
         nationalityRule = { id: ruleId, ruleType: "include", countryCode, marketGroupId, created: !existing.rowCount };
+      }
+      // S1-379: exclusions are only ever added; a re-import never lifts one.
+      const exclusion = (imp.preview.marketExclusions as MarketExclusion[] | undefined)?.[index];
+      const answeredCountries = ((imp.preview.questions ?? []) as { id: string; code?: string; hotelIndex?: number; answer?: string | null }[])
+        .filter(q => q.code === EXCLUDED_UNKNOWN && q.hotelIndex === index)
+        .map(q => byId.get(q.id) ?? q.answer).filter((v): v is string => !!v && v !== "NOTE");
+      const excluded: [string | null, string | null][] = [
+        ...[...(exclusion?.countries ?? []), ...answeredCountries].map((code): [string, null] => [code, null]),
+        ...(exclusion?.groups ?? []).map((group): [null, string] => [null, group])];
+      for (const [countryCode, marketGroupId] of excluded) {
+        await client.query(
+          `INSERT INTO contract_nationality_rules(id, contract_id, rule_type, country_code, market_group_id, created_by)
+           VALUES ($1,$2,'exclude',$3::char(2),$4::uuid,$5) ON CONFLICT DO NOTHING`,
+          [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub]);
       }
       let nightsWritten = 0, ratePlans = 0;
       const capacityKept: string[] = [];
