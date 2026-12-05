@@ -240,7 +240,8 @@ await run("Excel anomalous price requires a second browser approval", { viewport
   assert.deepEqual(anomaly?.price.source, {sheet:"Rates",cell:"B7"});
   const warning = page.getByTestId("import-price-review");
   await warning.waitFor({state:"visible"});
-  assert.match(await warning.innerText(), /Rates!B7.*200 EUR.*1000 EUR/);
+  assert.match(await warning.innerText(), /ikinci onay gerekli/);
+  assert.match(await warning.locator("li").filter({hasText:"Rates!B7 ·"}).innerText(), /Rates!B7 · 200\.00 EUR \/ Benzer odalar 1000 EUR \(-80%\)/);
   const path = "/api/contracts/import/" + importId;
   const isPost = (r, suffix) => r.request().method() === "POST" && new URL(r.url()).pathname === path + suffix;
   const posts = [];
