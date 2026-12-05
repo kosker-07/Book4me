@@ -190,7 +190,8 @@ describe("special offers", { skip: !databaseUrl }, () => {
       assert.equal(created.status, 201, JSON.stringify(created.body));
       assert.equal(created.body.amount, 25.50);
       const listed = await request(hotelOffers(owner.hotelId), owner.token);
-      assert.equal(listed.body.items[0].amount, 25.50, "round-trip preserves the decimal");
+      const item = listed.body.items.find((i: { id: string }) => i.id === created.body.id);
+      assert.equal(item?.amount, 25.50, "round-trip preserves the decimal");
     });
 
     it("accepts an amount offer with no linked rooms using the hotel-wide single currency", async () => {
