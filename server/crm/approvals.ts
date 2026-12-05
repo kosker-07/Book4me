@@ -7,7 +7,7 @@ import { pool, withTransaction } from "../db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "../http";
 import { h } from "../admin-routes";
 import { crmAllowed, accountBook } from "./pipeline";
-import { Book, canApprove, requiresApproval } from "../crm-approval";
+import { Book, canApprove, isResolutionAction, requiresApproval } from "../crm-approval";
 import { UUID_RE } from "../validation";
 
 export const crmApprovalsRouter = Router();
@@ -76,8 +76,9 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
   const b = req.body ?? {};
   const action = typeof b.action === "string" ? b.action.trim() : "";
   if (!action) throw httpError(400, "ACTION_REQUIRED");
+  if (!isResolutionAction(action)) throw httpError(400, "INVALID_ACTION");
 
-  // Amount validation: accept only a finite number or a numeric string (not boolean, not empty string)
+// Amount validation: accept only a finite number or a numeric string (not boolean, not empty string)
   // For money-out actions, require amount > 0 and a 3-letter currency
   let amount: number | null = null;
   if (b.amount !== undefined && b.amount !== null) {

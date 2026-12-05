@@ -247,3 +247,16 @@ test("S1-189j: a currency must be exactly three letters after upper-casing", { s
   assert.equal(lower.status, 202, JSON.stringify(lower.body));
   assert.equal(lower.body.currency, "EUR", "a lower-case currency is upper-cased");
 });
+
+test("S1-189k: an unknown or misspelled action is refused with 400 and writes nothing", async () => {
+  const token = await login("approvals-admin-a@test.local");
+  for (const action of ["refudn", "compensasyon", "lossmaking", "delete_booking", "foobar"]) {
+    const r = await request(token, { action });
+    assert.equal(r.status, 400, `${action} must be refused`);
+    assert.equal(r.body.error, "INVALID_ACTION", `${action} must be INVALID_ACTION`);
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_approvals")).rows[0].n, 0,
+    "a refused action writes nothing");
+  const ok = await request(token, { action: "refund" });
+  assert.equal(ok.status, 202, JSON.stringify(ok.body), "a known money-out action still reaches pending");
+});
