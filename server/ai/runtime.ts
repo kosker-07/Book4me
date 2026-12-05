@@ -2,7 +2,7 @@
 // approval gate. Low-risk tools run directly; medium/high-risk tools are never executed by the agent, they are
 // queued for a human and the agent is told so. The model loop itself sits behind ModelClient.
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
-import { NoProviderError } from "./router";
+import { NoProviderError, type GuestProcessingAvailability } from "./router";
 
 export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
@@ -18,7 +18,7 @@ export interface RunStore {
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded" | "queued_no_provider";
-export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
+export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string; guestProcessing?: Exclude<GuestProcessingAvailability, "eligible"> }
 
 export const MAX_STEPS = 8;
 
@@ -91,7 +91,8 @@ export async function runAgent(deps: {
     if (e instanceof NoProviderError) {
       try { await deps.onNoProvider?.({ runId, agentId: agent.id, tenantId: input.tenantId }); }
       catch (alertError) { console.warn("ai runtime: no-provider alert failed:", String((alertError as Error)?.message ?? alertError).slice(0, 300)); }
-      return end("queued_no_provider", text, "AI_NO_PROVIDER");
+      const result = await end("queued_no_provider", text, "AI_NO_PROVIDER");
+      return e.guestProcessing ? { ...result, guestProcessing: e.guestProcessing } : result;
     }
     return end("failed", text, String((e as Error).message).slice(0, 300));
   }

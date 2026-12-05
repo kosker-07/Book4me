@@ -100,6 +100,8 @@ jobs:
             cp "$f" "/tmp/webcheck/$(basename "$f" .js).mjs"
             node --check "/tmp/webcheck/$(basename "$f" .js).mjs" || { echo "Syntax error in $f"; exit 1; }
           done
+      - name: ATLAS unavailable-provider message (four languages)
+        run: node --test tests/web/atlas-reply-status.test.mjs
       - run: npm ci
       - name: Install Playwright with Chromium (not saved to package.json)
         run: |

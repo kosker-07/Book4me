@@ -33,7 +33,17 @@ async function open(browser, { language = "en", width = 1440, height = 900, ask 
     if (pathname === "/api/ai/assistant/ask") { asks.push(route.request().postDataJSON()); return ask(route, asks.length); }
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=agencies");
+  const [session, agents] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/session"),
+    page.waitForResponse(response => new URL(response.url()).pathname === "/api/ai/agents"),
+    gotoReady(page, origin + "/?page=agencies", { expect: "app" }),
+  ]);
+  expect(session.ok()).toBe(true);
+  expect((await session.json()).authenticated).toBe(true);
+  expect(agents.ok()).toBe(true);
+  const capability = await agents.json();
+  expect(capability.configured).toBe(true);
+  expect(capability.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: "owner-assistant", enabled: true })]));
   const drawer = page.locator("#header-atlas-drawer");
   if (!(await drawer.isVisible())) await page.locator("#aiAssistBtn").click();
   await expect(drawer).toBeVisible();
@@ -61,6 +71,30 @@ try {
     expect(icons.map((i) => i.name)).toEqual(NAMES);
     for (const icon of icons) { expect(icon.written, "name is written on the icon").toBe(icon.name); expect(icon.written.startsWith("4")).toBe(false); expect(icon.frame).toBe(true); }
     expect(new Set(icons.map((i) => i.glyphs)).size, "eight different glyphs").toBe(8);
+    await page.close();
+  }
+
+  // Browser uses the explicit server challenge, never sends consent implicitly and asks no more once server returns a result.
+  for (const [language, label, width] of [["tr","Onayla",1280],["en","Approve",1280],["ar","موافقة",390],["ru","Подтвердить",390]]) {
+    const id="11111111-1111-4111-8111-111111111111";
+    const {page,drawer,box,asks}=await open(browser,{language,width,ask:(route,n)=>route.fulfill({json:n===1
+      ? {status:"consent_required",consentId:id}
+      : {status:"done",answer:n===2?"Synthetic first answer":"Synthetic next answer"}})});
+    await box.fill("First synthetic request"); await box.press("Enter");
+    const approve=drawer.getByRole("button",{name:label,exact:true});
+    await expect(approve).toBeVisible();
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({question:"First synthetic request"});
+    expect(asks[0]).not.toHaveProperty("consent");
+    await approve.click();
+    await expect(drawer.getByText("Synthetic first answer")).toBeVisible();
+    expect(asks[1]).toMatchObject({question:"First synthetic request",consent:{id,approve:true}});
+    await box.fill("Next synthetic request"); await box.press("Enter");
+    await expect(drawer.getByText("Synthetic next answer")).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    expect(asks).toHaveLength(3);
+    expect(asks[2]).toMatchObject({question:"Next synthetic request"});
+    expect(asks[2]).not.toHaveProperty("consent");
     await page.close();
   }
 

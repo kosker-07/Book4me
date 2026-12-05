@@ -1,3 +1,5 @@
+import { createRoutedModelClient, guestProcessingAvailability, NoProviderError } from "../../server/ai/router";
+import type { ProviderRecord } from "../../server/ai/router";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { aiConfig, createModelClient, isAiConfigured, DeepSeekClient, AnthropicClient } from "../../server/ai/model";
@@ -195,4 +197,68 @@ test("P9: the AI cost line is priced per provider and never free", () => {
   assert.equal(aiCostEur("deepseek-chat", 1000, 0), aiCostEur("deepseek-chat", 1000, 0, "deepseek"),
     "the provider is inferred from the model id when it is not passed");
   assert.ok(aiCostEur("unknown-deepseek-model", 1000, 1000, "deepseek") > 0, "unknown models fall back to a provider default");
+});
+
+test("ATLAS guest processing diagnosis distinguishes policy from unavailable configuration without routing", () => {
+  const p: ProviderRecord = {
+    id: "deepseek", model: "fixture-model", tier: 1, costRank: 1, sortOrder: 1, enabled: true, dataClasses: ["public"],
+  };
+  const ready = () => true;
+  assert.equal(guestProcessingAvailability([p], 1, 1, ready), "policy_blocked");
+  assert.equal(guestProcessingAvailability([p], 1, 1, () => false), "unavailable");
+  assert.equal(guestProcessingAvailability([{ ...p, enabled: false }], 1, 1, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([{ ...p, tier: 2 }], 1, 1, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([p], 2, 2, ready), "unavailable");
+  assert.equal(guestProcessingAvailability([], 1, 1, ready), "unavailable");
+  const cleared: ProviderRecord = { ...p, id: "anthropic", dataClasses: ["guest-personal"] };
+  assert.equal(guestProcessingAvailability([p, cleared], 1, 1, ready), "eligible");
+  assert.equal(guestProcessingAvailability([p, cleared], 1, 1, row => row.id === p.id), "policy_blocked");
+  assert.deepEqual(p.dataClasses, ["public"]);
+});
+
+test("ATLAS: a blocked guest route reports its reason without contacting an external model", async () => {
+  const row = { id: "deepseek", model: "deepseek-chat", tier: 1, cost_rank: 1, sort_order: 1, enabled: true, data_classes: ["public"] };
+  const db = { query: async () => ({ rows: [row] }) } as unknown as Parameters<typeof createRoutedModelClient>[0];
+  let externalCalls = 0;
+  const fetchImpl: typeof fetch = async () => { externalCalls++; throw new Error("Unexpected provider call"); };
+  const request = { model: "deepseek-chat", system: "", messages: [], tools: [], maxTokens: 16 };
+  for (const [env, reason] of [[{}, "unavailable"], [{ ["DEEPSEEK_" + "API_KEY"]: "synthetic-ci-value" }, "policy_blocked"]] as const) {
+    const client = createRoutedModelClient(db, { env, fetchImpl, dataClass: "guest-personal" });
+    await assert.rejects(client.complete(request), (err: unknown) =>
+      err instanceof NoProviderError && err.message === "AI_NO_PROVIDER" && err.guestProcessing === reason);
+  }
+  assert.equal(externalCalls, 0);
+});
+
+test("ATLAS consent binds actor, exact question and current provider policy, and can be claimed only once", async () => {
+  const {makeRequest,decide,isApproved,consentPolicy}=await import("../../server/ai/chat-consent");
+  const requests=new Map<string,any[]>(), grants=new Set<string>(), events:string[]=[];
+  const db={async query(sql:string,args:any[]=[]){
+    if(sql.startsWith("DELETE"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO ai_atlas_chat_consent_requests")){requests.set(args[0],args.slice(1));return {rows:[]};}
+    if(sql.startsWith("UPDATE")){
+      const saved=requests.get(args[0]);
+      if(!saved||saved.length!==3||!saved.every((x,i)=>x===args[i+1]))return {rows:[]};
+      saved.push(args[4]);return {rows:[{id:args[0]}]};
+    }
+    if(sql.startsWith("INSERT INTO ai_atlas_chat_consents"))grants.add(JSON.stringify(args));
+    else if(sql.startsWith("INSERT INTO ai_audit"))events.push(args[0]);
+    else if(sql.startsWith("SELECT"))return {rows:grants.has(JSON.stringify(args))?[{}]:[]};
+    else throw Error("Unexpected query");
+    return {rows:[]};
+  }};
+  const policy=consentPolicy(["approved-fixture"]), next=consentPolicy(["new-fixture"]);
+  const id=await makeRequest(db,"actor",policy,"synthetic request");
+  assert.equal(await isApproved(db,"actor",policy),false);
+  assert.equal(await decide(db,"other",policy,id,"synthetic request",true),false);
+  assert.equal(await decide(db,"actor",next,id,"synthetic request",true),false);
+  assert.equal(await decide(db,"actor",policy,id,"different request",true),false);
+  assert.deepEqual(await Promise.all([decide(db,"actor",policy,id,"synthetic request",true),decide(db,"actor",policy,id,"synthetic request",true)]),[true,false]);
+  assert.equal(await isApproved(db,"actor",policy),true);
+  assert.equal(await isApproved(db,"actor",next),false);
+  const cancelled=await makeRequest(db,"other",policy,"synthetic cancellation");
+  assert.equal(await decide(db,"other",policy,cancelled,"synthetic cancellation",false),true);
+  assert.equal(await decide(db,"other",policy,cancelled,"synthetic cancellation",true),false);
+  assert.equal(await isApproved(db,"other",policy),false);
+  assert.deepEqual(events,["atlas.chat_consent.approved","atlas.chat_consent.cancelled"]);
 });

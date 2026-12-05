@@ -30,7 +30,7 @@ export async function runPlatformAgent(
   db: Db,
   id: PlatformAgentId,
   input: { trigger: string; prompt: string },
-  options: { apiKey?: string; model?: ModelClient } = {},
+  options: { apiKey?: string; model?: ModelClient; approvedGuestRoutes?: readonly string[] } = {},
 ): Promise<RunResult> {
   // The override is a test seam; it bypasses the data-class filter, so production must never use it.
   if (options.model || options.apiKey) assertModelOverrideAllowed();
@@ -52,6 +52,7 @@ export async function runPlatformAgent(
     // S2-A4-AC03: derive the class from the agent's tool set. Any guest-reading tool makes this run
     // guest-personal; an agent without one only sends tenant-commercial work.
     dataClass: dataClassForAgent(id),
+    approvedGuestRoutes: options.approvedGuestRoutes,
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
       : Promise.resolve(),

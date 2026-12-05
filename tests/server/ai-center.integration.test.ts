@@ -139,3 +139,48 @@ test("AP8 agent id format is validated before the update: malformed ids are reje
   const unchanged=(await db.query("SELECT enabled FROM ai_agents WHERE id='support'")).rows[0].enabled;
   assert.equal(unchanged,false,"a rejected id must not reach the update");
 });
+
+test("ATLAS consent actual HTTP: no provider, protected roles, single model call, reuse and cancel",{skip},async()=>{
+  const path="/api/ai/assistant/ask", question="Synthetic ATLAS question";
+  const originalFetch=globalThis.fetch, envName="DEEPSEEK_"+"API_KEY", previous=process.env[envName];
+  const providers=(await db.query("SELECT id,enabled,data_classes FROM ai_providers")).rows;
+  const agent=(await db.query("SELECT enabled FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+  let modelCalls=0;
+  globalThis.fetch=(async (input:Parameters<typeof fetch>[0], init?:Parameters<typeof fetch>[1])=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    if(url.origin===new URL(base).origin)return originalFetch(input,init);
+    if(url.href!=="https://api.deepseek.com/chat/completions")throw Error("Unexpected network target");
+    modelCalls++;
+    return new Response(JSON.stringify({choices:[{message:{content:"Synthetic answer"}}],usage:{prompt_tokens:10,completion_tokens:2}}),
+      {status:200,headers:{"content-type":"application/json"}});
+  }) as typeof fetch;
+  try{
+    process.env[envName]="synthetic-only";
+    await db.query("UPDATE ai_agents SET enabled=true WHERE id='owner-assistant'");
+    await db.query("UPDATE ai_providers SET enabled=(id='deepseek'),data_classes=ARRAY['public','tenant-commercial']");
+    const blocked=await req(path,admin,"POST",{question});
+    assert.equal(blocked.body.status,"queued_no_provider"); assert.equal(blocked.body.error,"AI_NO_PROVIDER");
+    assert.equal(blocked.body.consentId,undefined);assert.equal(modelCalls,0);
+    await db.query("UPDATE ai_providers SET data_classes=ARRAY['public','tenant-commercial','guest-personal'] WHERE id='deepseek'");
+    const pending=await req(path,admin,"POST",{question});
+    assert.equal(pending.body.status,"consent_required");assert.ok(pending.body.consentId);assert.equal(modelCalls,0);
+    const consent={id:pending.body.consentId,approve:true};
+    for(const role of [bo,dmc,sub])assert.equal((await req(path,role,"POST",{question,consent})).status,403);
+    assert.equal((await req(path,admin,"POST",{question:"Different question",consent})).body.status,"consent_already_handled");
+    const results=await Promise.all([req(path,admin,"POST",{question,consent}),req(path,admin,"POST",{question,consent})]);
+    assert.deepEqual(results.map(x=>x.body.status).sort(),["consent_already_handled","done"]);
+    assert.equal(modelCalls,1);
+    assert.equal((await req(path,admin,"POST",{question:"Next synthetic question"})).body.answer,"Synthetic answer");
+    assert.equal(modelCalls,2);
+    await db.query("DELETE FROM ai_atlas_chat_consents");
+    const cancel=(await req(path,admin,"POST",{question})).body.consentId;
+    assert.equal((await req(path,admin,"POST",{question,consent:{id:cancel,approve:false}})).body.status,"consent_cancelled");
+    assert.equal((await req(path,admin,"POST",{question})).body.status,"consent_required");
+    assert.equal(modelCalls,2);
+  }finally{
+    globalThis.fetch=originalFetch;
+    if(previous===undefined)delete process.env[envName];else process.env[envName]=previous;
+    for(const p of providers)await db.query("UPDATE ai_providers SET enabled=$2,data_classes=$3 WHERE id=$1",[p.id,p.enabled,p.data_classes]);
+    await db.query("UPDATE ai_agents SET enabled=$1 WHERE id='owner-assistant'",[agent.enabled]);
+  }
+});
