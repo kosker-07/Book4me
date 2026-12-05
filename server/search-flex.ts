@@ -105,7 +105,7 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
       const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {
-        const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
+        const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer, r.minor_units) : parseMinor(v, r.minor_units);
         return r.source === "distribution_rule"
           ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
           : formatMinor(net, r.minor_units);

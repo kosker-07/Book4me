@@ -321,7 +321,8 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
  *  candidates query. Pricing looks both up by exact hotel / contract id from the candidate rows.
  *  the flex window still loads its own union. */
 const SEARCH_SPARES_SQL = `SELECT
-    (SELECT coalesce(json_agg(json_build_object('id', s.id, 'hotel_id', s.hotel_id, 'type', s.type, 'pct', s.pct::text,
+    (SELECT coalesce(json_agg(json_build_object('id', s.id, 'hotel_id', s.hotel_id, 'type', s.type, 'pct', coalesce(s.pct, 0)::text,
+            'amount', s.amount::text, 'combine_group', s.combine_group, 'apply_order', s.apply_order, 'cascades_on', s.cascades_on,
             'min_nights', s.min_nights, 'stay_from', s.stay_from::text, 'stay_to', s.stay_to::text,
             'sale_from', s.sale_from::text, 'sale_to', s.sale_to::text, 'active', s.active,
             'room_ids', ARRAY(SELECT sr.room_id FROM special_offer_rooms sr WHERE sr.special_offer_id = s.id))), '[]'::json)
@@ -339,7 +340,8 @@ async function loadSearchSpares(db: { query: PoolClient["query"] }, hotelIds: re
   const { rows: [spare] } = await db.query({ name: "b4b_search_spares", text: SEARCH_SPARES_SQL, values: [hotelIds, contractIds] });
   const byHotel = new Map<string, SpecialOffer[]>();
   for (const r of ((spare as any)?.offers ?? []) as any[]) {
-    const offer: SpecialOffer = { id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+    const offer: SpecialOffer = { id: r.id, type: r.type, pct: r.pct, amount: r.amount, combineGroup: r.combine_group,
+                                  applyOrder: r.apply_order, cascadesOn: r.cascades_on, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
                                   saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids };
     const list = byHotel.get(r.hotel_id);
     if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
@@ -744,13 +746,15 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
   const byHotel = new Map<string, SpecialOffer[]>();
   if (!hotelIds.length) return byHotel;
   const rows = (await db.query(
-    `SELECT s.id, s.hotel_id, s.type, s.pct::text AS pct, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
+    `SELECT s.id, s.hotel_id, s.type, coalesce(s.pct, 0)::text AS pct, s.amount::text AS amount, s.combine_group,
+            s.apply_order, s.cascades_on, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
             s.sale_from::text AS sale_from, s.sale_to::text AS sale_to, s.active,
             ARRAY(SELECT r.room_id FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS room_ids
        FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])`, [hotelIds])).rows;
   for (const r of rows) {
     const offer: SpecialOffer = {
-      id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+      id: r.id, type: r.type, pct: r.pct, amount: r.amount, combineGroup: r.combine_group, applyOrder: r.apply_order,
+      cascadesOn: r.cascades_on, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
       saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids
     };
     const list = byHotel.get(r.hotel_id);
@@ -832,7 +836,7 @@ async function revalidateFx(client: PoolClient, contractCurrency: string, fxRate
 
 /** Shared pricing for both booking and draft paths; publications retain their original markup. */
 function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
-  const net = sale.specialOffer && date ? applyOfferToNet(netMinor, date, sale.specialOffer) : netMinor;
+  const net = sale.specialOffer && date ? applyOfferToNet(netMinor, date, sale.specialOffer, sale.minorUnits) : netMinor;
   return sale.source === "distribution_rule"
     ? priceMarketplaceChain(net, sale.platformMarginPercent, sale.buyerMarkupPercent, sale.minorUnits).saleMinor
     : nightlySellMinor(net, sale.markup, sale.minorUnits) + platformFeeMinor(net, sale.platformFeePercent, sale.minorUnits);
@@ -878,7 +882,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   for (const night of nights) for (const [roomNo, n] of (night.perRoom
       ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, priced, night.date), rooms: 1 }] as const)
       : [[1, { ...night, rooms }] as const])) {
-    const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer) : n.netMinor;
+    const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer, digits) : n.netMinor;
     const breakdown = sale.source === "distribution_rule"
       ? priceMarketplaceChain(discountedNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
       : null;
