@@ -225,6 +225,20 @@ describe("special offers", { skip: !databaseUrl }, () => {
       assert.equal(created.body.error, "INVALID_SPECIAL_OFFER");
     });
 
+    it("accepts a pct offer on a mixed-currency hotel (digits only apply to amount)", async () => {
+      const room2 = await request(`/api/admin/hotels/${owner.hotelId}/rooms`, owner.token, "POST", {
+        name: "Twin", maxAdults: 2, maxChildren: 0,
+      });
+      assert.equal(room2.status, 201, JSON.stringify(room2.body));
+      await insertRatePlan(owner.roomId, "EUR");
+      await insertRatePlan(room2.body.id, "JPY");
+      const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", {
+        ...validOffer, roomIds: [], pct: 12,
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.pct, 12);
+    });
+
     it("PATCH re-resolves digits after roomIds change and 400s on newly mixed currency", async () => {
       await insertRatePlan(owner.roomId, "EUR");
       const created = await request(hotelOffers(owner.hotelId), owner.token, "POST", amountOffer([owner.roomId], 25.00));

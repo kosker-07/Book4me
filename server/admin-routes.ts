@@ -541,11 +541,13 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
     const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
-    const amountDigits = await applicableOfferDigits(client, hotelId, offer.roomIds);
+    let amountDigits: number | undefined;
+    if ((offer as Record<string, unknown>).amount !== undefined && (offer as Record<string, unknown>).amount !== null)
+      amountDigits = await applicableOfferDigits(client, hotelId, offer.roomIds);
     try {
       const insertValues = Object.keys(SPECIAL_OFFER_COLUMNS).map(key => {
         const val = (offer as Record<string, unknown>)[key];
-        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, amountDigits);
+        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, amountDigits!);
         return val;
       });
       await client.query(
@@ -574,10 +576,12 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
-    const amountDigits = await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
+    let amountDigits: number | undefined;
+    if (body.amount !== undefined && body.amount !== null)
+      amountDigits = await applicableOfferDigits(client, owner.hotel_id, offer.roomIds);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
-      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits);
+      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits!);
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
       await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
     }
