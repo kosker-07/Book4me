@@ -3,7 +3,7 @@ import { pool, withTransaction } from "../db";
 import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { ATLAS_POLICY_CLASSES, emergencyStopAtlas, setAtlasPolicy, undoAtlasAction } from "./atlas-policy";
-import { UUID_RE } from "../validation";
+import { isCalendarDate, UUID_RE } from "../validation";
 import { aiConfig } from "./model";
 import { listProviders, parseProviderSettings, saveProviderSettings, type ProviderRecord } from "./router";
 
@@ -90,6 +90,16 @@ for (const decision of ["approve","reject"] as const) {
     res.json(result);
   }));
 }
+// AI cost (Giderler view): part of the operator's book only. The /api/ai gate above already keeps
+// DMC and sub-agency roles out (404), and listAiCosts itself refuses any tenant scope.
+aiCenterRouter.get("/api/ai/costs", wrap(async (req: any, res: any) => {
+  const date = (v: unknown): v is string | undefined => v === undefined || (isCalendarDate(v) && !v.startsWith("0000-"));
+  const { from, to } = req.query;
+  if (!date(from) || !date(to) || (from && to && from > to))
+    return res.status(400).json({ error: "INVALID_INPUT" });
+  const { listAiCosts } = await import("./cost");
+  res.json(await listAiCosts(pool, { tenantId: null, from, to }));
+}));
 // ATLAS autonomy (S2 A3a): the owner reads and sets the K1-K3 policies, can stop every policy at once,
 // and can undo one automatic action. A refused undo answers 409 with the bookings that depend on it.
 const atlasClassOK = (value: unknown): value is "K1" | "K2" | "K3" =>
