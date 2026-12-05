@@ -20,6 +20,22 @@ const canonical = (action: string): string => {
   return snake.startsWith("request_") ? snake.slice("request_".length) : snake;
 };
 
+/** Every resolution action the approval surface accepts (canonical snake_case names).
+ *  A misspelled money-out action such as "refudn" must never silently skip the approval
+ *  guard: anything unknown is refused with 400 before it reaches the book. */
+export const RESOLUTION_ACTIONS: ReadonlySet<string> = new Set([
+  ...MONEY_OUT_ACTIONS,
+  "note",
+  "stage_change",
+  "assignment",
+  "escalation",
+  "reminder",
+  "survey"
+]);
+
+/** True for a known resolution action; camelCase tool names are normalised first. */
+export const isResolutionAction = (action: string): boolean => RESOLUTION_ACTIONS.has(canonical(action));
+
 /** True when the resolution action must wait for a human approval on the given book. */
 export function requiresApproval(action: string, _book: Book): boolean {
   return MONEY_OUT_ACTIONS.has(canonical(action));

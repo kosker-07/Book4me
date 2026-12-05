@@ -82,7 +82,7 @@ const snapshot = (row: any) => ({
 });
 
 /** The account's book: its parent DMC for a sub-agency, or itself for a DMC. Null when unknown. */
-async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
+export async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
   const row = (await pool.query("SELECT id, type, parent_agency_id FROM agencies WHERE id = $1", [accountAgencyId])).rows[0];
   if (!row) return null;
   if (row.type === "sub") return row.parent_agency_id ? { book: row.parent_agency_id } : null;

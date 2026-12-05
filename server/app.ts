@@ -38,6 +38,7 @@ import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
+import { crmApprovalsRouter } from "./crm/approvals";
 import { crmCaseRouter, startCrmCaseWorker } from "./crm/cases";
 import { startMailWorker } from "./mail/worker";
 import { recordOwnerNotification, startOwnerDigestWorker } from "./ai/owner-notify";
@@ -243,6 +244,7 @@ app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
+app.use(crmApprovalsRouter);
 app.use(crmCaseRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
