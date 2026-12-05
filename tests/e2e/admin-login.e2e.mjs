@@ -241,6 +241,94 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
 
 });
 
+// Same-contract revision against a real app and database, using synthetic workbooks only.
+function revisionWorkbook(hotel, amount) {
+  const member = (name, content) => {
+    const file = Buffer.from(name), body = Buffer.from(content), header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(body.length, 18); header.writeUInt32LE(body.length, 22); header.writeUInt16LE(file.length, 26);
+    return Buffer.concat([header, file, body]);
+  };
+  const day = offset => new Date(Date.now() + (45 + offset) * 86400000).toISOString().slice(0, 10);
+  const rows = [["HOTEL NAME", hotel], ["CURRENCY", "EUR"], ["REGION", "ANTALYA"], ["CONCEPT", "All Inclusive"],
+    ["", day(0), day(2)], ["STANDARD ROOM", "", "", "Max 2 Adults"], ["ALLOTMENT", "5"], ["DOUBLE", amount]];
+  const xml = rows.map((row, ri) => '<row r="' + (ri + 1) + '">' + row.map((value, ci) => value
+    ? '<c r="' + String.fromCharCode(65 + ci) + (ri + 1) + '" t="inlineStr"><is><t>' + value + '</t></is></c>' : "").join("") + '</row>').join("");
+  return Buffer.concat([
+    member("xl/workbook.xml", '<workbook><sheets><sheet name="Rates" r:id="rId1"/></sheets></workbook>'),
+    member("xl/worksheets/sheet1.xml", "<worksheet><sheetData>" + xml + "</sheetData></worksheet>"),
+  ]);
+}
+for (const [locale, language, width] of [["tr-TR", "tr", 1280], ["en-US", "en", 1280], ["ar", "ar", 390], ["ru-RU", "ru", 390]]) {
+  await run("real Excel revision " + language, { locale, viewport: { width, height: 900 }, acceptDownloads: true }, async page => {
+    assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE).hostname), "this write test only runs on local synthetic data");
+    await signIn(page, EMAIL, PASSWORD);
+    await page.locator("#app").waitFor({ state: "visible" });
+    const hotel = "E2E Revision " + language + " " + Date.now();
+    const workbook = revisionWorkbook(hotel, "1000"), revision = revisionWorkbook(hotel, "1200");
+    const preview = await page.request.post(BASE + "/api/contracts/import/preview", {
+      headers: { "Content-Type": "application/octet-stream", "X-Requested-With": "bed4book", "X-File-Name": "original.xlsx" }, data: workbook,
+    });
+    assert.equal(preview.status(), 201);
+    const { importId } = await preview.json();
+    const saved = await page.request.post(BASE + "/api/contracts/import/" + importId + "/confirm", {
+      headers: { "X-Requested-With": "bed4book" }, data: {
+        cancellationPolicy: { freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 },
+        paymentTerms: { dueDaysBeforeCheckIn: 14 },
+      },
+    });
+    assert.equal(saved.status(), 200);
+    const { contractId } = (await saved.json()).hotels[0];
+    await page.goto(BASE + "/app/?page=contract-detail&id=" + encodeURIComponent(contractId));
+    await page.getByTestId("excel-revision-panel").waitFor({ state: "visible" });
+    assert.match(await page.locator("html").getAttribute("lang"), new RegExp("^" + language + "(?:-|$)", "i"));
+    if (language === "ar") assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+    const pendingActions = [];
+    page.on("request", req => {
+      const path = new URL(req.url()).pathname;
+      if (req.method() === "POST" && path.includes("/excel-revision-")) pendingActions.push(path.split("/excel-revision-").at(-1));
+    });
+    const clickAndWait = async (id, part) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/excel-revision-" + part)),
+        page.getByTestId("excel-revision-" + id).click(),
+      ]);
+      assert.equal(response.status(), 200, part + " must hit the actual authorized server route");
+      return response.json();
+    };
+    const revisionName = "season-revision-" + language + ".xlsx";
+    await page.getByTestId("excel-revision-file").setInputFiles({ name: revisionName, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: revision });
+    const compared = await clickAndWait("compare", "preview");
+    assert.equal(compared.contractId, contractId);
+    assert.equal(compared.readOnly, true);
+    assert.equal(compared.differences.length, 1);
+    const result = page.getByTestId("excel-revision-result");
+    await result.getByText(/1000\.00 EUR.*Rates!B8/).waitFor({ state: "visible" });
+    await result.getByText(/1200\.00 EUR.*Rates!B8/).waitFor({ state: "visible" });
+    const picked = page.getByTestId("excel-revision-select-row");
+    await picked.check();
+    const prepared = await clickAndWait("prepare", "prepare");
+    assert.equal(prepared.needsSecond, true);
+    assert.equal(prepared.applied, false);
+    await page.getByTestId("excel-revision-price-warning").waitFor({ state: "visible" });
+    assert.equal(await page.getByTestId("excel-revision-apply").isVisible(), false);
+    assert.deepEqual(pendingActions, ["preview", "prepare"]);
+    const approved = await clickAndWait("second", "price-review");
+    assert.equal(approved.approved, true);
+    assert.equal(approved.applied, false);
+    const applied = await clickAndWait("apply", "apply");
+    assert.equal(applied.contractId, contractId);
+    assert.equal(applied.updatedNights, 3);
+    assert.deepEqual(pendingActions, ["preview", "prepare", "price-review", "apply"]);
+    await page.goto(BASE + "/app/?page=contract-import");
+    const original = page.getByTestId("import-history").locator('a[download][href="/api/contracts/import/' + prepared.revisionId + '/original"]');
+    await original.waitFor({ state: "visible" });
+    const [download] = await Promise.all([page.waitForEvent("download"), original.click()]);
+    assert.equal(download.suggestedFilename(), revisionName);
+    assert.deepEqual(await readFile(await download.path()), revision, "archived revision bytes equal the sent workbook");
+  });
+}
+
 // T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
 // invokes only this file, so chaining keeps the new checks in CI without a workflow edit.
 await import("./hotel-inventory.e2e.mjs");
