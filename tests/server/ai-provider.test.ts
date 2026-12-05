@@ -1,4 +1,4 @@
-import { guestProcessingAvailability } from "../../server/ai/router";
+import { createRoutedModelClient, guestProcessingAvailability, NoProviderError } from "../../server/ai/router";
 import type { ProviderRecord } from "../../server/ai/router";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -214,4 +214,18 @@ test("ATLAS guest processing diagnosis distinguishes policy from unavailable con
   assert.equal(guestProcessingAvailability([p, cleared], 1, 1, ready), "eligible");
   assert.equal(guestProcessingAvailability([p, cleared], 1, 1, row => row.id === p.id), "policy_blocked");
   assert.deepEqual(p.dataClasses, ["public"]);
+});
+
+test("ATLAS: a blocked guest route reports its reason without contacting an external model", async () => {
+  const row = { id: "deepseek", model: "deepseek-chat", tier: 1, cost_rank: 1, sort_order: 1, enabled: true, data_classes: ["public"] };
+  const db = { query: async () => ({ rows: [row] }) } as unknown as Parameters<typeof createRoutedModelClient>[0];
+  let externalCalls = 0;
+  const fetchImpl: typeof fetch = async () => { externalCalls++; throw new Error("Unexpected provider call"); };
+  const request = { model: "deepseek-chat", system: "", messages: [], tools: [], maxTokens: 16 };
+  for (const [env, reason] of [[{}, "unavailable"], [{ ["DEEPSEEK_" + "API_KEY"]: "synthetic-ci-value" }, "policy_blocked"]] as const) {
+    const client = createRoutedModelClient(db, { env, fetchImpl, dataClass: "guest-personal" });
+    await assert.rejects(client.complete(request), (err: unknown) =>
+      err instanceof NoProviderError && err.message === "AI_NO_PROVIDER" && err.guestProcessing === reason);
+  }
+  assert.equal(externalCalls, 0);
 });

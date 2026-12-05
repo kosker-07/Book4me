@@ -4,7 +4,7 @@
 // DMC/platform max tier. No free model and no BYOK: the provider id is a closed set, enforced here and by a
 // CHECK in migration 169.
 import type { ModelClient, ModelReply, Message, ToolSpec } from "./model";
-import { createModelClient } from "./model";
+import { createModelClient, isAiConfigured } from "./model";
 import type { Db } from "./store";
 
 export type PaidProviderId = "anthropic" | "deepseek";
@@ -77,7 +77,9 @@ export interface RouteOptions {
 export interface RouteResult { reply: ModelReply; provider: PaidProviderId; attempts: Attempt[] }
 
 export class NoProviderError extends Error {
-  constructor() { super("AI_NO_PROVIDER"); this.name = "NoProviderError"; }
+  constructor(readonly guestProcessing?: Exclude<GuestProcessingAvailability, "eligible">) {
+    super("AI_NO_PROVIDER"); this.name = "NoProviderError";
+  }
 }
 export class AllProvidersFailedError extends Error {
   readonly attempts: Attempt[];
@@ -135,7 +137,10 @@ export function guestProcessingAvailability(
  * [startTier, maxTier]; ordered cheapest first. The data-class filter runs before any provider is called.
  */
 export function eligibleProviders(providers: ProviderRecord[], maxTier: number, startTier = 1, dataClass: DataClass = "public"): ProviderRecord[] {
-  return paidProvidersInTier(providers, maxTier, startTier)
+  const from = Math.max(1, Math.trunc(startTier));
+  const cap = Math.max(1, Math.trunc(maxTier));
+  return providers
+    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)
     .filter(p => p.dataClasses.includes(dataClass))
     .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
@@ -336,9 +341,15 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
       // A database without the operator catalogue (pre-169) keeps the existing aiConfig client. Once any
       // contracted paid row exists the router owns the call, and a missing eligible provider fails closed.
       if (!providers.some(p => isPaidProvider(p.id))) return createModelClient(env, options.fetchImpl).complete(req);
+      const maxTier = options.maxTier ?? (options.capModel ? tierForModel(providers, options.capModel) : undefined) ?? highestTier(providers);
+      if (options.dataClass === "guest-personal" && !eligibleProviders(providers, maxTier, options.startTier, "guest-personal").length) {
+        const state = guestProcessingAvailability(providers, maxTier, options.startTier ?? 1,
+          p => isAiConfigured({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }));
+        if (state !== "eligible") throw new NoProviderError(state);
+      }
       const result = await routeCall(req, {
         providers,
-        maxTier: options.maxTier ?? (options.capModel ? tierForModel(providers, options.capModel) : undefined) ?? highestTier(providers),
+        maxTier,
         // A caller that declares nothing gets the narrowest class; a provider not cleared for it is skipped.
         dataClass: options.dataClass ?? "public",
         startTier: options.startTier,
