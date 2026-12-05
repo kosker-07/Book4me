@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { entries } from "../../server/contract-import/grid-reader";
+import { readOffers } from "../../server/contract-import/offers";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 
@@ -328,4 +329,70 @@ test("S1-379 answering the excluded-market question with a country writes that e
   const ok = await confirmContract(pre.body.importId, pre.body, [{ id: asked.id, value: "CY" }]);
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.deepEqual(await excludedCodes(), ["CY", "IR"]);
+});
+
+// S1-380 (#1581): the importer writes as rules only the conditions the pricing engine checks.
+const reference = (file: string) => readFileSync(join(__dirname, "..", "fixtures", "contract-formats", `${file}.xlsx`));
+const offersInDb = async () => (await pool.query(
+  `SELECT s.id, s.type, s.pct::float8 AS pct, s.min_nights, s.stay_from::text, s.stay_to::text, s.sale_from::text, s.sale_to::text,
+          s.combine_group, s.apply_order, s.cascades_on, s.hotel_id,
+          (SELECT count(*)::int FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS rooms
+     FROM special_offers s ORDER BY s.apply_order, s.pct`)).rows;
+async function importReference(file: string) {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, reference(file));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const ok = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return { pre: pre.body, ok: ok.body };
+}
+const noted = (pre: any, pattern: RegExp) => pre.offerNotes.filter((n: any) => pattern.test(n.text));
+
+test("S1-380 import Rixos: long stay 5 %/14n and 10 %/21n become rules, honeymoon stays a note", { skip }, async () => {
+  const { pre, ok } = await importReference("rixos-premium-belek-s26");
+  const rows = await offersInDb();
+  assert.deepEqual(rows.map((r: any) => [r.type, r.pct, r.min_nights, r.combine_group, r.apply_order]),
+    [["long_stay", 5, 14, "other", 2], ["long_stay", 10, 21, "other", 2]]);
+  const contract = (await pool.query("SELECT valid_from::text, valid_to::text FROM hotel_contracts")).rows[0];
+  for (const r of rows) {
+    assert.deepEqual([r.stay_from, r.stay_to, r.sale_to], [contract.valid_from, contract.valid_to, contract.valid_to]);
+    assert.equal(r.rooms, ok.hotels[0].rooms, "limited to the imported rooms");
+  }
+  assert.equal(noted(pre, /HONEYMOON DISCOUNT/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /EXPEDIENT DISCOUNT/)[0]?.reason, "NOT_CHECKED");
+});
+
+test("S1-380 import Sejour: EB 20 % and long stay 5 %/15n; Turbo without a check-in period is missing", { skip }, async () => {
+  const { pre } = await importReference("sejour-xanadu-w2122-sample");
+  const rows = await offersInDb();
+  assert.deepEqual(rows.map((r: any) => [r.type, r.pct, r.min_nights, r.combine_group, r.apply_order, r.stay_from, r.stay_to, r.sale_from, r.sale_to]), [
+    ["early_booking", 20, 1, "eb", 1, "2021-11-01", "2022-04-07", "2021-03-05", "2022-04-07"],
+    ["long_stay", 5, 15, "long_stay", 2, "2021-11-01", "2022-04-07", "2021-03-05", "2022-04-07"],
+  ]);
+  assert.equal(noted(pre, /TURBO BONUS/)[0]?.reason, "MISSING_DATES");
+  assert.equal(noted(pre, /Honeymoon/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Age Promotion/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Group Promotion/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Early Booking/)[0]?.reason, "PAYMENT_CONDITION_NOT_CHECKED");
+});
+
+const SALE = ["44260", "44681"];
+const table = (turbo: string[], eb = ["44260", "44658", "44501", "44658", "0.2"]) => new Map<number, Map<number, string>>(
+  ([[1, ["Early Booking ;"]], [2, ["Booking/Sale period"]], [3, eb], [4, ["TURBO BONUS ;"]], [5, ["", "Booking/Sale period"]], [6, turbo]] as [number, string[]][])
+    .map(([row, values]) => [row, new Map(values.map((v, i): [number, string] => [i + 1, v]).filter(([, v]) => v))]));
+
+test("S1-380 Turbo is written on top of EB only when its check-in period covers the EB stay period", () => {
+  const written = readOffers("S", table([...SALE, "44501", "44658", "0.04"]));
+  assert.deepEqual(written.rules.map(r => [r.type, r.pct, r.applyOrder, r.onEarlyBooking, r.stayFrom, r.stayTo, r.saleTo]), [
+    ["early_booking", 20, 1, false, "2021-11-01", "2022-04-07", "2022-04-07"],
+    ["discount", 4, 2, true, "2021-11-01", "2022-04-07", "2022-04-30"],
+  ]);
+  const narrow = readOffers("S", table([...SALE, "44600", "44658", "0.04"]));
+  assert.deepEqual(narrow.rules.map(r => r.type), ["early_booking"]);
+  assert.equal(narrow.notes[0]?.reason, "CHECK_IN_PERIOD_NOT_CHECKED");
+});
+
+test("S1-380 an EB without parseable dates is missing, and Turbo is not given without it", () => {
+  const read = readOffers("S", table([...SALE, "44501", "44658", "0.04"], ["44260", "", "44501", "44658", "0.2"]));
+  assert.deepEqual(read.rules, []);
+  assert.deepEqual(read.notes.map(n => n.reason), ["MISSING_DATES", "NO_EARLY_BOOKING"]);
 });
