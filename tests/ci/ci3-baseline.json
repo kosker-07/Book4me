@@ -2387,5 +2387,56 @@
         "    unread, questions, capacityMissing, open: { unread: 0, questions: 0 } });"
       ]
     ]
+  },
+  {
+    "id": "M434",
+    "what": "S1-379 the contract's excluded markets are read but no exclude rule is written, so an excluded guest is sold",
+    "expect": [
+      "S1-379 Granada"
+    ],
+    "tests": [
+      "tests/server/contract-import-market.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/contract-import-routes.ts",
+        "VALUES ($1,$2,'exclude',$3::char(2),$4::uuid,$5) ON CONFLICT DO NOTHING",
+        "VALUES ($1,$2,'include',$3::char(2),$4::uuid,$5) ON CONFLICT DO NOTHING"
+      ]
+    ]
+  },
+  {
+    "id": "M435",
+    "what": "S1-380 the contract's order is dropped: within one step the amount is deducted before the percent",
+    "expect": [
+      "S1-380b Sejour: percent before amount"
+    ],
+    "tests": [
+      "tests/server/contract-price.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/special-offer-pricing.ts",
+        "|| Number(a.amount != null) - Number(b.amount != null)",
+        "|| Number(b.amount != null) - Number(a.amount != null)"
+      ]
+    ]
+  },
+  {
+    "id": "M436",
+    "what": "S1-380 the combine group is ignored: long stay and honeymoon are both deducted",
+    "expect": [
+      "S1-380a"
+    ],
+    "tests": [
+      "tests/server/contract-price.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/special-offer-pricing.ts",
+        "for (const o of eligible) groups.set(groupKey(o), [...(groups.get(groupKey(o)) ?? []), o]);",
+        "for (const o of eligible) groups.set(o.id, [o]);"
+      ]
+    ]
   }
 ]

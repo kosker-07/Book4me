@@ -5,13 +5,16 @@
 // system_admin/back_office as the BED4BOOK owner record (migration 153). The owner is always the parent DMC.
 // Neither the query nor the body selects an owner. Another DMC's import answers exactly like a missing one (404).
 import express, { Router } from "express";
+import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, type GridHotel, type GridSource } from "./contract-import/grid-reader";
-import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
+import { COUNTRY_CODES } from "./reference";
+import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, readGridPreview, type ContractHotel, type GridHotel, type GridSource } from "./contract-import/grid-reader";
+import { readOffers, type OfferRule } from "./contract-import/offers";
+import { excludedMarketNames, HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, nights, planHotel, resolveExcludedMarket, resolveMarket, rowCount, type AllotmentResolution } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -139,6 +142,82 @@ const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: {
   questions: (preview.questions ?? []).filter((q) => q.answer == null).length,
   capacityMissing: (preview.capacityMissing ?? []).length,
 });
+const EXCLUDED_UNKNOWN = "EXCLUDED_MARKET_UNKNOWN";
+/** "NOTE" keeps the unresolved name as contract text; a country code writes the exclusion. */
+const EXCLUDED_CHOICES = ["NOTE", ...COUNTRY_CODES];
+type MarketExclusion = { countries: string[]; groups: string[] };
+
+/** S1-379: excluded markets per hotel, aligned with the preview's hotel index. An unresolved name is a
+ *  question and builds no rule by itself. */
+async function readExclusions(file: Buffer, hotels: ContractHotel[], groups: MarketGroupRef[]) {
+  const countries = hotels.some(h => h.markets.excluded.length)
+    ? (await pool.query("SELECT code, name FROM countries")).rows as { code: string; name: string }[] : [];
+  const sheets = countries.length ? parseSheets(file) : [];
+  const exclusionQuestions: { sheet: string; cell: string; code: string; message: string; [extra: string]: unknown }[] = [];
+  const marketExclusions: MarketExclusion[] = hotels.map((hotel, index) => {
+    const found = { countries: new Set<string>(), groups: new Set<string>() };
+    for (const text of hotel.markets.excluded) {
+      let cell = "A1", next = "";
+      for (const [r, cells] of sheets.find(s => s.name === hotel.sheet)?.rows ?? []) {
+        for (const [c, v] of cells) if (v === text) { cell = columnName(c) + r; next = cells.get(c + 1) ?? ""; }
+      }
+      for (const name of excludedMarketNames(text, next)) {
+        const market = resolveExcludedMarket(name, countries, groups);
+        if (market?.kind === "country") found.countries.add(market.countryCode);
+        else if (market) found.groups.add(market.marketGroupId);
+        else {
+          const n = exclusionQuestions.length;
+          exclusionQuestions.push({ sheet: hotel.sheet, cell, id: `${hotel.sheet}!${cell}!${EXCLUDED_UNKNOWN}!${n}`,
+            code: EXCLUDED_UNKNOWN, message: `Excluded market not recognised: ${name}`, answerType: "choice",
+            choices: EXCLUDED_CHOICES, hotel: hotel.name, hotelIndex: index, room: null });
+        }
+      }
+    }
+    return { countries: [...found.countries].sort(), groups: [...found.groups].sort() };
+  });
+  return { marketExclusions, exclusionQuestions };
+}
+/** S1-380: the contract's checkable discounts, limited to the imported rooms. An identical offer is reused. */
+async function writeOffers(client: PoolClient, hotelId: string, contractId: string, roomIds: string[], plan: HotelPlan, rules: OfferRule[]) {
+  if (!roomIds.length) return 0;
+  let written = 0, earlyBooking: string | null = null;
+  // The reader lists a base discount before the ones calculated on top of it.
+  for (const rule of rules) {
+    const stayFrom = rule.stayFrom ?? plan.validFrom, stayTo = rule.stayTo ?? plan.validTo;
+    if (!stayFrom || !stayTo) continue;
+    // No stated booking period: bookable until the contract's stay period ends.
+    const saleFrom = rule.saleFrom ?? "2000-01-01", saleTo = rule.saleTo ?? stayTo;
+    const cascadesOn = rule.onEarlyBooking ? earlyBooking : null;
+    if (rule.onEarlyBooking && !cascadesOn) continue;
+    const values = [hotelId, rule.type, rule.pct, rule.minNights, stayFrom, stayTo, saleFrom, saleTo,
+      rule.combineGroup, rule.applyOrder, cascadesOn, contractId];
+    const same = (await client.query(
+      `SELECT s.id, EXISTS (SELECT 1 FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS limited
+         FROM special_offers s
+        WHERE s.hotel_id = $1 AND s.type = $2 AND s.pct = $3 AND s.min_nights = $4 AND s.stay_from = $5 AND s.stay_to = $6
+          AND s.sale_from = $7 AND s.sale_to = $8 AND s.combine_group = $9 AND s.apply_order = $10
+          AND s.cascades_on IS NOT DISTINCT FROM $11::uuid AND s.contract_id = $12 AND s.active LIMIT 1`, values)).rows[0];
+    const id: string = same?.id ?? randomUUID();
+    if (!same) {
+      await client.query(
+        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to,
+           combine_group, apply_order, cascades_on, contract_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [id, ...values]);
+      written++;
+    }
+    // An existing offer with no room list already covers every room.
+    if (!same || same.limited) {
+      await client.query(
+        `INSERT INTO special_offer_rooms(special_offer_id, room_id, hotel_id)
+         SELECT $1, room, $2 FROM unnest($3::uuid[]) AS room ON CONFLICT DO NOTHING`, [id, hotelId, roomIds]);
+    }
+    if (rule.type === "early_booking") earlyBooking = id;
+  }
+  return written;
+}
+/** 1-based column number to the spreadsheet letters. */
+const columnName = (column: number): string =>
+  column > 26 ? columnName(Math.floor((column - 1) / 26)) + columnName((column - 1) % 26 + 1) : String.fromCharCode(64 + column);
+
 const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
   importId: imp.id, sha256: imp.file_sha256, status: imp.status,
   ...Object.fromEntries(Object.entries(imp.preview).filter(([key]) => key !== "sourceHotels")),
@@ -154,6 +233,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let grid;
   let unread: { sheet: string; cell: string; value: string }[] = [];
   let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
+  let contractHotels: ContractHotel[] = [];
   try {
     // S1.36: one reader per layout. The five contract formats and the SEJOUR family that shares
     // their layout go through the layout-free reader; only a workbook none of those formats matches
@@ -163,6 +243,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
       const contract = readContract(file);
       if (contract.hotels.length) {
         grid = contractToGrid(contract);
+        contractHotels = contract.hotels;
         unread = contract.hotels.flatMap((h) => h.unread);
         // The grid carries the questions the adapter had to ask; the reader's own list is copied
         // into it unchanged, so nothing is asked twice.
@@ -187,13 +268,19 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let fileName = String(req.headers["x-file-name"] ?? "");
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
   fileName = fileName.slice(0, 200);
+  const { marketExclusions, exclusionQuestions } = await readExclusions(file, contractHotels, groups);
+  questions.push(...exclusionQuestions);
   // S1-375: compute capacityMissing for the preview so confirm can enforce it
   // Flag all rooms where capacity is missing (null), regardless of max_text presence
+  const sheets = contractHotels.length ? parseSheets(file) : [];
+  const offers = contractHotels.map(h => readOffers(h.sheet, sheets.find(s => s.name === h.sheet)?.rows ?? new Map()));
+  const offerRules = offers.map(o => o.rules), offerNotes = offers.flatMap((o, hotelIndex) => o.notes.map(n => ({ ...n, hotelIndex })));
   const capacityMissing = plans.flatMap((p, index) => p.rooms.filter(r => !r.capacity).map(r => ({ hotel: p.name, room: r.name })));
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing })])).rows[0].id;
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, sourceHotels, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions, capacityMissing, marketExclusions, offerRules, offerNotes })])).rows[0].id;
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
+    marketExclusions, offerRules, offerNotes,
     unread, questions, capacityMissing, open: { unread: unread.length, questions: questions.length } });
 }));
 
@@ -364,7 +451,22 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
           [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub])).rows[0].id;
         nationalityRule = { id: ruleId, ruleType: "include", countryCode, marketGroupId, created: !existing.rowCount };
       }
+      // S1-379: exclusions are only ever added; a re-import never lifts one.
+      const exclusion = (imp.preview.marketExclusions as MarketExclusion[] | undefined)?.[index];
+      const answeredCountries = ((imp.preview.questions ?? []) as { id: string; code?: string; hotelIndex?: number; answer?: string | null }[])
+        .filter(q => q.code === EXCLUDED_UNKNOWN && q.hotelIndex === index)
+        .map(q => byId.get(q.id) ?? q.answer).filter((v): v is string => !!v && v !== "NOTE");
+      const excluded: [string | null, string | null][] = [
+        ...[...(exclusion?.countries ?? []), ...answeredCountries].map((code): [string, null] => [code, null]),
+        ...(exclusion?.groups ?? []).map((group): [null, string] => [null, group])];
+      for (const [countryCode, marketGroupId] of excluded) {
+        await client.query(
+          `INSERT INTO contract_nationality_rules(id, contract_id, rule_type, country_code, market_group_id, created_by)
+           VALUES ($1,$2,'exclude',$3::char(2),$4::uuid,$5) ON CONFLICT DO NOTHING`,
+          [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub]);
+      }
       let nightsWritten = 0, ratePlans = 0;
+      const roomIds: string[] = [];
       const capacityKept: string[] = [];
       for (const r of p.rooms) {
         if (!r.dates.length) continue;
@@ -384,6 +486,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
           if (kept && (Number(kept.max_adults) > capacity.adults || Number(kept.max_children) > (capacity.children ?? 0)
             || Number(kept.max_infants) > (capacity.infants ?? 0))) capacityKept.push(r.name);
         }
+        roomIds.push(room.id);
         let plan = (await client.query(
           "SELECT p.id FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1", [room.id, contract.id])).rows[0];
         if (!plan) {
@@ -410,8 +513,10 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
           [plan.id, r.dates, r.prices, r.allotments, (r.occupancy ?? []).map(o => o ? JSON.stringify(o) : null), r.minStays ?? [], r.releases ?? []]);
         nightsWritten += r.dates.length;
       }
+      const offers = await writeOffers(client, hotel.id, contract.id, roomIds, p,
+        (imp.preview.offerRules as OfferRule[][] | undefined)?.[index] ?? []);
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
-        market: p.market, nationalityRule, capacityKept });
+        market: p.market, nationalityRule, capacityKept, offers });
     }
     const out = { hotels, skipped, answers, datedAllotments: stockAnswers };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);

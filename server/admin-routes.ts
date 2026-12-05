@@ -425,13 +425,15 @@ const MAX_SPECIAL_OFFER_PERCENT = 100;
 const SPECIAL_OFFER_COLUMNS = {
   type: "type", pct: "pct", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
   saleFrom: "sale_from", saleTo: "sale_to", active: "active",
+  amount: "amount", combineGroup: "combine_group", applyOrder: "apply_order", cascadesOn: "cascades_on",
 } as const;
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
 const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
-    ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds"
+    ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds",
+    s.amount::float8 AS amount, s.combine_group AS "combineGroup", s.apply_order AS "applyOrder", s.cascades_on AS "cascadesOn"
   FROM special_offers s`;
 
 function specialOfferBody(body: unknown) {
@@ -442,14 +444,43 @@ function specialOfferBody(body: unknown) {
 }
 
 function validateSpecialOffer(offer: Record<string, any>) {
+  const { amount, combineGroup, applyOrder, cascadesOn } = offer;
+  const percent = amount == null;
   const { type, pct, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
-  if (!SPECIAL_OFFER_TYPES.has(type) || !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+  if (!SPECIAL_OFFER_TYPES.has(type)
+      // S1-380: exactly one of percent or amount.
+      || (percent ? !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+        : pct != null || !Number.isFinite(amount) || amount <= 0 || amount >= 1e10 || Math.round(amount * 100) / 100 !== amount)
+      || (combineGroup != null && (typeof combineGroup !== "string" || !combineGroup.trim() || combineGroup.length > 40))
+      || !Number.isInteger(applyOrder) || applyOrder < 0 || applyOrder > 1000
+      || (cascadesOn != null && (typeof cascadesOn !== "string" || !UUID_RE.test(cascadesOn)))
       || !Number.isInteger(minNights) || minNights < 1 || minNights > 2147483647
       || !isCalendarDate(stayFrom) || !isCalendarDate(stayTo) || stayFrom > stayTo
       || !isCalendarDate(saleFrom) || !isCalendarDate(saleTo) || saleFrom > saleTo
       || typeof active !== "boolean" || !Array.isArray(roomIds)
       || roomIds.some(id => typeof id !== "string" || !UUID_RE.test(id)))
     throw httpError(400, "INVALID_SPECIAL_OFFER");
+}
+
+/** A cascading offer sits on one base offer of the same hotel that does not cascade itself, so no cycle. */
+async function checkCascade(client: PoolClient, id: string, hotelId: string, cascadesOn: string | null) {
+  if (!cascadesOn) return;
+  const ok = (await client.query(
+    `SELECT 1 FROM special_offers WHERE id = $1 AND hotel_id = $2 AND id <> $3 AND cascades_on IS NULL
+        AND NOT EXISTS (SELECT 1 FROM special_offers c WHERE c.cascades_on = $3)`, [cascadesOn, hotelId, id])).rowCount;
+  if (!ok) throw httpError(400, "INVALID_SPECIAL_OFFER");
+}
+
+/** Offers of one group compete and only the best is given; a percent and an amount cannot be ranked. */
+async function checkGroupKind(client: PoolClient, id: string, hotelId: string, offer: Record<string, any>) {
+  if (offer.combineGroup == null && offer.cascadesOn) return; // its own group
+  // Serialize concurrent writes of one hotel's offers through a write to the parent.
+  await client.query("UPDATE hotels SET status = status WHERE id = $1", [hotelId]);
+  const mixed = (await client.query(
+    `SELECT 1 FROM special_offers WHERE hotel_id = $1 AND id <> $2 AND combine_group IS NOT DISTINCT FROM $3::text
+        AND ($3::text IS NOT NULL OR cascades_on IS NULL) AND (amount IS NULL) <> $4::boolean LIMIT 1`,
+    [hotelId, id, offer.combineGroup ?? null, offer.amount == null])).rowCount;
+  if (mixed) throw httpError(400, "INVALID_SPECIAL_OFFER");
 }
 
 async function replaceSpecialOfferRooms(client: PoolClient, id: string, hotelId: string, roomIds: string[]) {
@@ -487,12 +518,16 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
   const hotelId = uuidParam(req), id = randomUUID();
   const row = await withTransaction(async client => {
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
-    const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
+    const offer: Record<string, any> = { minNights: 1, active: true, roomIds: [] as string[],
+      pct: null, amount: null, combineGroup: null, applyOrder: 0, cascadesOn: null, ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
+    await checkCascade(client, id, hotelId, offer.cascadesOn);
+    await checkGroupKind(client, id, hotelId, offer);
     try {
       await client.query(
-        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active,
+           amount, combine_group, apply_order, cascades_on)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
     } catch (error) {
       if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
@@ -516,6 +551,8 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
+    await checkCascade(client, id, owner.hotel_id, offer.cascadesOn);
+    await checkGroupKind(client, id, owner.hotel_id, offer);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
@@ -533,6 +570,8 @@ adminRouter.delete("/api/admin/special-offers/:id", ...productWriters, h(async (
   await withTransaction(async client => {
     const owner = await ownedSpecialOfferForWrite(client, req, id);
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    if ((await client.query("SELECT 1 FROM special_offers WHERE cascades_on = $1", [id])).rowCount)
+      throw httpError(409, "SPECIAL_OFFER_HAS_CASCADE");
     await client.query("DELETE FROM special_offers WHERE id = $1", [id]);
     await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.deleted", "special_offer", id, { before });
   });

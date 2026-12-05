@@ -66,6 +66,8 @@ export interface Candidate {
   nights: CandidateNight[];
   /** S1 SPO: the offer already applied to `nights`' nets; echoed to the buyer and signed into the quote. */
   specialOffer?: { id: string; type: string; pct: number };
+  /** Every offer applied, in calculation order; signed into the quote, not echoed. */
+  specialOfferIds?: string[];
 }
 
 export interface PricedOffer extends Candidate {

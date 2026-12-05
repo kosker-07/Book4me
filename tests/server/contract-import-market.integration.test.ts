@@ -2,6 +2,10 @@ import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { entries } from "../../server/contract-import/grid-reader";
+import { readOffers } from "../../server/contract-import/offers";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 
@@ -261,4 +265,143 @@ test("S1-376 the same layout with a different hotel name creates a separate cont
   ]);
   const duplicate = await call("POST", "/api/contracts/import/preview", w.t.masterA, secondFile);
   assert.deepEqual([duplicate.status, duplicate.body.error], [409, "DUPLICATE_IMPORT"]);
+});
+
+// S1-379 (#1581): the contract's excluded markets are enforced; other conditions stay notes.
+const granada = () => readFileSync(join(__dirname, "..", "fixtures", "contract-formats", "granada-okurcalar-s26-middle-east.xlsx"));
+/** The reference workbook with one text replaced, rebuilt as a stored zip. */
+function rewritten(from: string, to: string): Buffer {
+  let hits = 0;
+  const parts = [...entries(granada())].map(([name, body]) => {
+    const text = body.toString();
+    if (name.endsWith(".xml") && text.includes(from)) { hits++; return member(name, text.split(from).join(to)); }
+    return member(name, body.toString());
+  });
+  assert.ok(hits > 0, "the reference text is in the workbook");
+  return Buffer.concat(parts);
+}
+type Q = { id: string; code: string; answerType: string; choices?: string[] };
+const otherAnswers = (questions: Q[]) => questions.filter(q => q.code !== "EXCLUDED_MARKET_UNKNOWN")
+  .map(q => ({ id: q.id, value: q.answerType === "date_range" ? "2027-01-01..2027-01-02" : q.answerType === "currency" ? "EUR" : q.answerType === "choice" ? q.choices![0]! : "1" }));
+async function confirmContract(importId: string, pre: any, extra: { id: string; value: string }[] = []) {
+  const capacities = pre.hotels.flatMap((h: { name: string; capacityMissing: string[] }) =>
+    h.capacityMissing.map(name => ({ hotel: h.name, name, adults: 2 })));
+  return call("POST", `/api/contracts/import/${importId}/confirm`, w.t.masterA, { ...terms, capacities, answers: [...otherAnswers(pre.questions), ...extra] });
+}
+const excludedCodes = async () => (await rulesWithContract()).filter(r => r.rule_type === "exclude").map(r => String(r.country_code).trim()).sort();
+
+test("S1-379 Granada: Iran and Israel are excluded and not eligible, other nationalities are", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, granada());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.deepEqual(pre.body.marketExclusions[0].countries, ["IL", "IR"]);
+  assert.ok(!pre.body.questions.some((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN"));
+  const ok = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["IL", "IR"]);
+  const contractId = (await rulesWithContract())[0].contract_id;
+  for (const code of ["IR", "IL"]) {
+    const e = await eligibility(w.t.masterA, contractId, code);
+    assert.equal(e.body.eligible, false, code);
+    assert.equal(e.body.matches[0].reason, "EXCLUDED", code);
+  }
+  assert.equal((await eligibility(w.t.masterA, contractId, "SA")).body.eligible, true);
+  assert.equal((await eligibility(w.t.masterA, contractId, "SA,IR")).body.eligible, false, "one excluded guest blocks the party");
+});
+
+test("S1-379 an excluded market name that does not resolve is asked and builds no rule until answered", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, rewritten("İSRAİL", "ATLANTİS"));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const asked = pre.body.questions.filter((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN");
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].message, /ATLANTİS/);
+  const refused = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "CONTRACT_UNRESOLVED");
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules"), 0);
+  const ok = await confirmContract(pre.body.importId, pre.body, [{ id: asked[0].id, value: "NOTE" }]);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["IR"]);
+});
+
+test("S1-379 answering the excluded-market question with a country writes that exclusion", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, rewritten("İSRAİL", "ATLANTİS"));
+  const asked = pre.body.questions.find((q: Q) => q.code === "EXCLUDED_MARKET_UNKNOWN");
+  const ok = await confirmContract(pre.body.importId, pre.body, [{ id: asked.id, value: "CY" }]);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(await excludedCodes(), ["CY", "IR"]);
+});
+
+// S1-380 (#1581): the importer writes as rules only the conditions the pricing engine checks.
+const reference = (file: string) => readFileSync(join(__dirname, "..", "fixtures", "contract-formats", `${file}.xlsx`));
+const offersInDb = async () => (await pool.query(
+  `SELECT s.id, s.type, s.pct::float8 AS pct, s.min_nights, s.stay_from::text, s.stay_to::text, s.sale_from::text, s.sale_to::text,
+          s.combine_group, s.apply_order, s.cascades_on, s.hotel_id,
+          (SELECT count(*)::int FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS rooms
+     FROM special_offers s ORDER BY s.apply_order, s.pct`)).rows;
+async function importReference(file: string) {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, reference(file));
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const ok = await confirmContract(pre.body.importId, pre.body);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return { pre: pre.body, ok: ok.body };
+}
+const noted = (pre: any, pattern: RegExp) => pre.offerNotes.filter((n: any) => pattern.test(n.text));
+
+test("S1-380 import Rixos: long stay 5 %/14n and 10 %/21n become rules, honeymoon stays a note", { skip }, async () => {
+  const { pre, ok } = await importReference("rixos-premium-belek-s26");
+  const rows = await offersInDb();
+  assert.deepEqual(rows.map((r: any) => [r.type, r.pct, r.min_nights, r.combine_group, r.apply_order]),
+    [["long_stay", 5, 14, "other", 2], ["long_stay", 10, 21, "other", 2]]);
+  const contract = (await pool.query("SELECT valid_from::text, valid_to::text FROM hotel_contracts")).rows[0];
+  for (const r of rows) {
+    assert.deepEqual([r.stay_from, r.stay_to, r.sale_to], [contract.valid_from, contract.valid_to, contract.valid_to]);
+    assert.equal(r.rooms, ok.hotels[0].rooms, "limited to the imported rooms");
+  }
+  assert.equal(noted(pre, /HONEYMOON DISCOUNT/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /EXPEDIENT DISCOUNT/)[0]?.reason, "NOT_CHECKED");
+});
+
+test("S1-380 import Sejour: long stay 5 %/15n; EB with a 50 % prepayment stays a note; Turbo is missing", { skip }, async () => {
+  const { pre, ok } = await importReference("sejour-xanadu-w2122-sample");
+  const rows = await offersInDb();
+  const bound = (await pool.query("SELECT DISTINCT contract_id FROM special_offers")).rows.map((r: any) => r.contract_id);
+  assert.deepEqual(bound, [ok.hotels[0].contractId], "imported offers belong to the imported contract");
+  assert.deepEqual(rows.map((r: any) => [r.type, r.pct, r.min_nights, r.combine_group, r.apply_order, r.stay_from, r.stay_to, r.sale_from, r.sale_to]), [
+    // CHANGED on purpose (#1682 REJECTED item 1): no early_booking row, its prepayment condition is not checked.
+    ["long_stay", 5, 15, "long_stay", 2, "2021-11-01", "2022-04-07", "2021-03-05", "2022-04-07"],
+  ]);
+  assert.equal(noted(pre, /TURBO BONUS/)[0]?.reason, "MISSING_DATES");
+  assert.equal(noted(pre, /Honeymoon/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Age Promotion/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Group Promotion/)[0]?.reason, "NOT_CHECKED");
+  assert.equal(noted(pre, /Early Booking/)[0]?.reason, "PAYMENT_CONDITION_NOT_CHECKED");
+});
+
+const SALE = ["44260", "44681"];
+const table = (turbo: string[], eb = ["44260", "44658", "44501", "44658", "0.2"]) => new Map<number, Map<number, string>>(
+  ([[1, ["Early Booking ;"]], [2, ["Booking/Sale period"]], [3, eb], [4, ["TURBO BONUS ;"]], [5, ["", "Booking/Sale period"]], [6, turbo]] as [number, string[]][])
+    .map(([row, values]) => [row, new Map(values.map((v, i): [number, string] => [i + 1, v]).filter(([, v]) => v))]));
+
+test("S1-380 Turbo is written on top of EB only when its check-in period covers the EB stay period", () => {
+  const written = readOffers("S", table([...SALE, "44501", "44658", "0.04"]));
+  assert.deepEqual(written.rules.map(r => [r.type, r.pct, r.applyOrder, r.onEarlyBooking, r.stayFrom, r.stayTo, r.saleTo]), [
+    ["early_booking", 20, 1, false, "2021-11-01", "2022-04-07", "2022-04-07"],
+    ["discount", 4, 2, true, "2021-11-01", "2022-04-07", "2022-04-30"],
+  ]);
+  const narrow = readOffers("S", table([...SALE, "44600", "44658", "0.04"]));
+  assert.deepEqual(narrow.rules.map(r => r.type), ["early_booking"]);
+  assert.equal(narrow.notes[0]?.reason, "CHECK_IN_PERIOD_NOT_CHECKED");
+});
+
+test("S1-380 an EB with a prepayment condition is only a note, and no Turbo cascades on it", () => {
+  const read = readOffers("S", table([...SALE, "44501", "44658", "0.04"],
+    ["44260", "44658", "44501", "44658", "0.2", "", "", "", "", "0.5"]));
+  assert.deepEqual(read.rules, []);
+  assert.deepEqual(read.notes.map(n => n.reason), ["PAYMENT_CONDITION_NOT_CHECKED", "NO_EARLY_BOOKING"]);
+});
+
+test("S1-380 an EB without parseable dates is missing, and Turbo is not given without it", () => {
+  const read = readOffers("S", table([...SALE, "44501", "44658", "0.04"], ["44260", "", "44501", "44658", "0.2"]));
+  assert.deepEqual(read.rules, []);
+  assert.deepEqual(read.notes.map(n => n.reason), ["MISSING_DATES", "NO_EARLY_BOOKING"]);
 });

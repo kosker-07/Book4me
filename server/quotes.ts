@@ -23,6 +23,8 @@ export interface QuotePayload {
   ruleIds: (string | null)[];
   /** S1 SPO: the special offer that priced this quote; absent when none applied. */
   specialOfferId?: string;
+  /** S1-380: every offer applied, in calculation order. */
+  specialOfferIds?: string[];
   /** Total in the contract currency, minor units. */
   totalMinor: number;
   currency: string;
