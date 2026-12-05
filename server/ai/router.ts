@@ -318,6 +318,7 @@ export interface RoutedClientOptions {
    */
   capModel?: string;
   startTier?: number;
+  approvedGuestRoutes?: readonly string[];
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   accept?: (reply: ModelReply) => boolean;
@@ -333,6 +334,12 @@ export interface RoutedClientOptions {
  * A ModelClient backed by the router: every complete() call reads the operator's catalogue and walks it.
  * Used by the three agent entry points so platform and DMC agents share one route.
  */
+export const guestRouteKey = (p: ProviderRecord) => JSON.stringify([p.id,p.model,p.tier]);
+export async function atlasGuestRoutes(db: Db, env: Record<string,string|undefined> = process.env) {
+  const p = await listProviders(db);
+  return eligibleProviders(p,highestTier(p),1,"guest-personal")
+    .filter(row => isAiConfigured({...env,AI_PROVIDER:row.id,AI_MODEL:row.model})).map(guestRouteKey).sort();
+}
 export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {}): ModelClient {
   return {
     async complete(req) {
@@ -340,15 +347,16 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
       const env = options.env ?? process.env;
       // A database without the operator catalogue (pre-169) keeps the existing aiConfig client. Once any
       // contracted paid row exists the router owns the call, and a missing eligible provider fails closed.
-      if (!providers.some(p => isPaidProvider(p.id))) return createModelClient(env, options.fetchImpl).complete(req);
+      if (!options.approvedGuestRoutes && !providers.some(p => isPaidProvider(p.id))) return createModelClient(env, options.fetchImpl).complete(req);
       const maxTier = options.maxTier ?? (options.capModel ? tierForModel(providers, options.capModel) : undefined) ?? highestTier(providers);
       if (options.dataClass === "guest-personal" && !eligibleProviders(providers, maxTier, options.startTier, "guest-personal").length) {
         const state = guestProcessingAvailability(providers, maxTier, options.startTier ?? 1,
           p => isAiConfigured({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }));
         if (state !== "eligible") throw new NoProviderError(state);
       }
+      const routes = options.approvedGuestRoutes;
       const result = await routeCall(req, {
-        providers,
+        providers: routes ? providers.filter(p => routes.includes(guestRouteKey(p)) && isAiConfigured({...env,AI_PROVIDER:p.id,AI_MODEL:p.model})) : providers,
         maxTier,
         // A caller that declares nothing gets the narrowest class; a provider not cleared for it is skipped.
         dataClass: options.dataClass ?? "public",

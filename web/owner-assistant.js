@@ -8,6 +8,12 @@ import { atlasUnavailableNotice } from './atlas-reply-status.js';
 // Keys: Enter sends, Shift+Enter adds a line; Enter while an IME composes (Turkish, Arabic ...) or while sending does nothing (ui-ux-pro-max "IME Composition Enter").
 // Every message carries the icon of the agent that speaks; the thread scrolls, the input stays visible under a long answer.
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const atlasConsentCopy = {
+  tr: ['Atlas bu isteği yanıtlamak için misafir verilerini işleyecek. Onaylıyor musun?', 'Onayla', 'Vazgeç', 'İşlem iptal edildi.', 'Bu istek daha önce işlendi veya onay süresi doldu.'],
+  en: ['Atlas will process guest data to answer this request. Do you approve?', 'Approve', 'Cancel', 'Request cancelled.', 'This request was already handled or the approval expired.'],
+  ar: ['سيعالج أطلس بيانات الضيوف للرد على هذا الطلب. هل توافق؟', 'موافقة', 'إلغاء', 'تم إلغاء الطلب.', 'تمت معالجة هذا الطلب أو انتهت صلاحية الموافقة.'],
+  ru: ['Atlas обработает данные гостей, чтобы ответить на этот запрос. Вы согласны?', 'Подтвердить', 'Отмена', 'Запрос отменён.', 'Запрос уже обработан или срок подтверждения истёк.'],
+};
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
 
 export function ownerAssistantWidget({ parent, api, errText, context, prompts, title: heading, agent = agents[0] }) {
@@ -43,7 +49,7 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
     thread.scrollTop = Math.max(0, node.offsetTop - thread.offsetTop - 4);
   };
   let busy = false;
-  async function ask(text) {
+  async function ask(text, consent) {
     busy = true;
     send.disabled = true;
     form.classList.add('has-thread'); // the starter chips make room for the conversation
@@ -56,11 +62,34 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
     speaker(reply);
     place(reply);
     try {
-      const body = { question: text };
+      const body = { question: text, ...(consent ? { consent } : {}) };
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data = await api('/api/ai/assistant/ask', { method: 'POST', body });
       // base: each status has its own translated text; the model's answer is rendered as safe markdown (#830) and labelled beside it
+      const copy = atlasConsentCopy[document.documentElement.lang.toLowerCase().split('-')[0]] || atlasConsentCopy.en;
+      const pending = reply.querySelector('.ai-chat-sending');
+      if (data.status === 'consent_required' && typeof data.consentId === 'string') {
+        const choices = el('div', 'ai-chat-answer');
+        const question = el('p', undefined, copy[0]);
+        choices.append(question);
+        for (const [approve,label] of [[true, copy[1]], [false, copy[2]]]) {
+          const button = el('button', 'ghost sm', label);
+          button.type = 'button';
+          button.addEventListener('click', () => {
+            if (busy || !choices.isConnected) return;
+            mine.remove(); reply.remove();
+            void ask(text, { id: data.consentId, approve });
+          });
+          choices.append(button);
+        }
+        pending.replaceWith(choices);
+        return;
+      }
+      if (data.status === 'consent_cancelled' || data.status === 'consent_already_handled') {
+        pending.replaceWith(el('p', 'ai-chat-answer', copy[data.status === 'consent_cancelled' ? 3 : 4]));
+        return;
+      }
       const unavailable = atlasUnavailableNotice(data, t);
       let shown = data.answer;
       if (!shown) {
@@ -89,7 +118,7 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       const again = el('button', 'ghost sm', t('ai.chat.retry'));
       again.type = 'button';
       again.addEventListener('click', () => { if (busy) return; mine.remove(); reply.remove(); ask(text); });
-      failed.append(again);
+      if (!consent) failed.append(again);
       reply.querySelector('.ai-chat-sending').replaceWith(failed);
     } finally {
       reply.removeAttribute('aria-busy');

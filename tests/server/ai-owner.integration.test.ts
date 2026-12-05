@@ -113,3 +113,34 @@ test("OW6 digest without AI_CENTER_URL omits link, retains pending approval",asy
     if(prevOwner===undefined)delete process.env.OWNER_EMAIL;else process.env.OWNER_EMAIL=prevOwner;
   }
 });
+
+test("ATLAS chat consent: PostgreSQL race claims only one resume and cancellation never grants",{skip},async()=>{
+  const {randomUUID}=await import("node:crypto");
+  const {makeRequest,decide,isApproved,consentPolicy}=await import("../../server/ai/chat-consent");
+  const actor=randomUUID(), other=randomUUID(), policy=consentPolicy(["synthetic configured route"]);
+  const commit=async(id:string,who:string,p:string,q:string,approve:boolean)=>{
+    const c=await db.connect();
+    try{await c.query("BEGIN");const won=await decide(c,who,p,id,q,approve);await c.query("COMMIT");return won;}
+    catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
+  };
+  try{
+    for(const id of [actor,other])await db.query("INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,'system_admin')",[id,id+"@test.invalid","unused-fixture"]);
+    const id=await makeRequest(db,actor,policy,"Synthetic question");
+    assert.equal(await commit(id,other,policy,"Synthetic question",true),false);
+    assert.equal(await commit(id,actor,policy,"Other question",true),false);
+    const victories=await Promise.all([commit(id,actor,policy,"Synthetic question",true),commit(id,actor,policy,"Synthetic question",true)]);
+    assert.equal(victories.filter(Boolean).length,1);
+    assert.equal(await isApproved(db,actor,policy),true);
+    assert.equal(await isApproved(db,other,policy),false);
+    assert.equal(await isApproved(db,actor,consentPolicy(["another route"])),false);
+    const cancelled=await makeRequest(db,other,policy,"Synthetic cancel");
+    assert.equal(await commit(cancelled,other,policy,"Synthetic cancel",false),true);
+    assert.equal(await commit(cancelled,other,policy,"Synthetic cancel",true),false);
+    assert.equal(await isApproved(db,other,policy),false);
+    const q=await db.query("SELECT action FROM ai_audit WHERE detail->>'requestId'=$1",[id]);
+    assert.deepEqual(q.rows,[{action:"atlas.chat_consent.approved"}]);
+  }finally{
+    await db.query("DELETE FROM ai_audit WHERE action LIKE 'atlas.chat_consent.%' AND detail->>'actorId'=ANY($1::text[])",[[actor,other]]);
+    await db.query("DELETE FROM users WHERE id=ANY($1::uuid[])",[[actor,other]]);
+  }
+});

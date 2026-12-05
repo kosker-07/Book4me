@@ -229,3 +229,36 @@ test("ATLAS: a blocked guest route reports its reason without contacting an exte
   }
   assert.equal(externalCalls, 0);
 });
+
+test("ATLAS consent binds actor, exact question and current provider policy, and can be claimed only once", async () => {
+  const {makeRequest,decide,isApproved,consentPolicy}=await import("../../server/ai/chat-consent");
+  const requests=new Map<string,any[]>(), grants=new Set<string>(), events:string[]=[];
+  const db={async query(sql:string,args:any[]=[]){
+    if(sql.startsWith("DELETE"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO ai_atlas_chat_consent_requests")){requests.set(args[0],args.slice(1));return {rows:[]};}
+    if(sql.startsWith("UPDATE")){
+      const saved=requests.get(args[0]);
+      if(!saved||saved.length!==3||!saved.every((x,i)=>x===args[i+1]))return {rows:[]};
+      saved.push(args[4]);return {rows:[{id:args[0]}]};
+    }
+    if(sql.startsWith("INSERT INTO ai_atlas_chat_consents"))grants.add(JSON.stringify(args));
+    else if(sql.startsWith("INSERT INTO ai_audit"))events.push(args[0]);
+    else if(sql.startsWith("SELECT"))return {rows:grants.has(JSON.stringify(args))?[{}]:[]};
+    else throw Error("Unexpected query");
+    return {rows:[]};
+  }};
+  const policy=consentPolicy(["approved-fixture"]), next=consentPolicy(["new-fixture"]);
+  const id=await makeRequest(db,"actor",policy,"synthetic request");
+  assert.equal(await isApproved(db,"actor",policy),false);
+  assert.equal(await decide(db,"other",policy,id,"synthetic request",true),false);
+  assert.equal(await decide(db,"actor",next,id,"synthetic request",true),false);
+  assert.equal(await decide(db,"actor",policy,id,"different request",true),false);
+  assert.deepEqual(await Promise.all([decide(db,"actor",policy,id,"synthetic request",true),decide(db,"actor",policy,id,"synthetic request",true)]),[true,false]);
+  assert.equal(await isApproved(db,"actor",policy),true);
+  assert.equal(await isApproved(db,"actor",next),false);
+  const cancelled=await makeRequest(db,"other",policy,"synthetic cancellation");
+  assert.equal(await decide(db,"other",policy,cancelled,"synthetic cancellation",false),true);
+  assert.equal(await decide(db,"other",policy,cancelled,"synthetic cancellation",true),false);
+  assert.equal(await isApproved(db,"other",policy),false);
+  assert.deepEqual(events,["atlas.chat_consent.approved","atlas.chat_consent.cancelled"]);
+});
