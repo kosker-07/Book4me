@@ -51,9 +51,9 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   const pctOffers = eligible.filter(o => Number.isFinite(Number(o.pct)) && Number(o.pct) > 0);
   if (pctOffers.length) {
     return pctOffers.reduce<SpecialOffer | null>((cur, o) => {
-      if (!cur) return o;
-      const a = Number(o.pct), b = Number(cur.pct);
-      return a > b || (a === b && o.id < cur.id) ? o : cur;
+    if (!cur) return o;
+    const a = Number(o.pct), b = Number(cur.pct);
+    return a > b || (a === b && o.id < cur.id) ? o : cur;
     }, null);
   }
   const amountOffers = eligible.filter(o => Number.isFinite(Number(o.amount)) && Number(o.amount) > 0);
