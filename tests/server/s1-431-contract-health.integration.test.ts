@@ -40,6 +40,7 @@ async function counts() {
 async function buildWorld(opts: {
   maxAdults?: number; maxChildren?: number; boardName?: string; importMeta?: unknown;
   periodFrom?: string; periodTo?: string;
+  sourceless?: boolean; // legacy row: no import_meta and no manual editor on record
   price?: number; allotment?: number;
   nights?: Array<{ date: string; price: number; allotment: number }>;
 } = {}) {
@@ -51,11 +52,19 @@ async function buildWorld(opts: {
   });
   assert.equal(room.status, 201, JSON.stringify(room));
   const roomId = (room.body as any).id;
-  const plan = await call("POST", "/api/admin/rooms/" + roomId + "/rate-plans", tA, {
-    boardName: opts.boardName ?? "Contract rate", currency: "EUR", ...VALID_TERMS
-  });
-  assert.equal(plan.status, 201, JSON.stringify(plan));
-  const planId = (plan.body as any).id;
+  let planId: string;
+  if (opts.sourceless) {
+    // audit_logs is append-only, so a plan nobody edited is inserted directly, not through the API
+    planId = randomUUID();
+    await pool.query("INSERT INTO rate_plans(id, room_id, board_name, currency, cancellation_policy, payment_terms) VALUES($1,$2,$3,'EUR',$4,$5)",
+      [planId, roomId, opts.boardName ?? "Contract rate", VALID_TERMS.cancellationPolicy, VALID_TERMS.paymentTerms]);
+  } else {
+    const plan = await call("POST", "/api/admin/rooms/" + roomId + "/rate-plans", tA, {
+      boardName: opts.boardName ?? "Contract rate", currency: "EUR", ...VALID_TERMS
+    });
+    assert.equal(plan.status, 201, JSON.stringify(plan));
+    planId = (plan.body as any).id;
+  }
   const contract = await call("POST", "/api/admin/hotels/" + hotelId + "/contracts", tA, {
     code: "C-" + randomUUID().slice(0, 6).toUpperCase(), name: "Health Contract", currency: "EUR",
     validFrom: opts.periodFrom ?? "2026-01-01", validTo: opts.periodTo ?? "2026-01-01",
@@ -107,11 +116,10 @@ beforeEach(async () => {
 });
 
 test("S1-431a exactly four findings: 2/0 room + Contract rate board + zeroed plan + sourceless", async () => {
-  const { contractId, planId } = await buildWorld({
-    maxAdults: 2, maxChildren: 0, boardName: "Contract rate", price: 0, allotment: 0,
+  const { contractId } = await buildWorld({
+    sourceless: true, maxAdults: 2, maxChildren: 0, boardName: "Contract rate", price: 0, allotment: 0,
     periodFrom: "2026-01-01", periodTo: "2026-01-01"
   });
-  await pool.query("UPDATE rate_plans SET import_meta = NULL WHERE id = $1", [planId]);
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   assert.equal(res.status, 200, JSON.stringify(res));
   const types = findingTypes(res.body);
@@ -129,13 +137,12 @@ test("S1-431g zero price is zero_or_missing_price", async () => {
 });
 
 test("S1-431h no_source flags sourceless plans but excludes manual edits", async () => {
-  // API-created plan gets source=manual automatically (no direct DB seeding of provenance)
+  // API-created plan has a manual editor on record (audit log), so it is not sourceless
   const c1 = (await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" })).contractId;
   const r1 = await call("GET", "/api/admin/contracts/" + c1 + "/health", tA);
   assert.ok(!findingTypes(r1.body).includes("no_source"), "API-created plan must not be no_source: " + findingTypes(r1.body));
   // explicitly sourceless plan is flagged
-  const { contractId: c2id, planId: c2pid } = await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
-  await pool.query("UPDATE rate_plans SET import_meta = NULL WHERE id = $1", [c2pid]);
+  const { contractId: c2id } = await buildWorld({ sourceless: true, maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   const r2 = await call("GET", "/api/admin/contracts/" + c2id + "/health", tA);
   assert.ok(findingTypes(r2.body).includes("no_source"), "missing source must be no_source: " + findingTypes(r2.body));
 });
@@ -373,7 +380,7 @@ test("S1-431p sale window starts after contract end but extends past it is expir
   assert.ok(findingTypes(r.body).includes("expired_offer_on_sale"), "sale window starting after contract end but extending past it must be expired: " + findingTypes(r.body));
 });
 
-test("S1-431t manual rate plan created via API gets source manual (not no_source)", async () => {
+test("S1-431t manual rate plan created via API has a manual editor (not no_source)", async () => {
   const { contractId } = await buildWorld({ maxAdults: 3, boardName: "BB", price: 100, allotment: 5, periodFrom: "2026-01-01", periodTo: "2026-01-01" });
   const res = await call("GET", "/api/admin/contracts/" + contractId + "/health", tA);
   assert.ok(!findingTypes(res.body).includes("no_source"), "manual API-created plan must not be no_source: " + findingTypes(res.body));

@@ -27,7 +27,9 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
   if (!contract) return { findings };
 
   const plans = (await database.query(
-    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.active, rp.import_meta, r.id AS room_id, r.max_adults, r.max_children
+    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.active, rp.import_meta, r.id AS room_id, r.max_adults, r.max_children,
+            EXISTS (SELECT 1 FROM audit_logs a WHERE a.entity_type = 'rate_plan' AND a.entity_id = rp.id::text
+                      AND a.action IN ('rate_plan.created', 'rate_plan.updated')) AS manual_editor
        FROM contract_rate_plans crp
        JOIN rate_plans rp ON rp.id = crp.rate_plan_id
        JOIN rooms r ON r.id = rp.room_id
@@ -45,7 +47,7 @@ export async function contractHealth(database: { query: (...a: unknown[]) => Pro
       findings.push({ type: "unknown_board", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
         detail: 'pansiyon adı "Contract rate" (belirtilmemiş)' });
     }
-    if (!source) {
+    if (!source && !rp.manual_editor) {
       findings.push({ type: "no_source", contractId: contract.id, ratePlanId: rp.rate_plan_id, roomId: rp.room_id,
         detail: "kaynağı olmayan değer" });
     }
