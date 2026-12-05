@@ -982,7 +982,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       if (customerPrice !== null && !asDraft && !awaitingApproval) {
         const hotelName = (await client.query("SELECT name FROM hotels WHERE id = $1", [sale.hotelId])).rows[0].name;
         await enqueueMail(client, {
-          tenantId: await tenantOf(client, agencyId), kind: "booking_confirmation", to: guest.email,
+          tenantId: await tenantOf(client, agencyId), kind: "booking_received", to: guest.email,
           mail: bookingReceived({ reference: bookingNo, guestName: `${guest.firstName} ${guest.lastName}`, hotelName,
             checkIn: q.checkIn, checkOut: q.checkOut, total: customerPrice, currency: q.currency }),
           idempotencyKey: `booking_confirmation:${bookingId}`

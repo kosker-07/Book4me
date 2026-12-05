@@ -215,8 +215,18 @@ test("S1-276 the guest confirmation e-mail carries the customer price only", { s
   assert.match(mails[0].text_body, /253\.00 EUR/);
   assert.doesNotMatch(mails[0].text_body, /220\.00/, "the net price never reaches the guest");
   assert.doesNotMatch(mails[0].text_body + mails[0].html, /33\.00|markup|profit/i);
+  assert.equal(mails[0].kind, "booking_received", "pending booking sends booking_received not booking_confirmation");
   // A booking sold at the plain net price sends no customer-price document.
   const [plain] = await search(w.t.subA);
   assert.equal((await book(w.t.subA, { quoteId: plain.quoteId })).status, 201);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM email_outbox")).rows[0].n), 1);
+});
+
+test("S1-273c a pending booking at the plain net price sends no guest mail", { skip }, async () => {
+  const w = await world();
+  const [offer] = await search(w.t.subA);  // plain net price, no customerMarkupPct
+  const booked = await book(w.t.subA, { quoteId: offer.quoteId });
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  assert.equal(booked.body.status, "pending", "no credit limit: booking goes straight to pending");
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM email_outbox")).rows[0].n), 0, "plain net pending booking sends no mail");
 });
