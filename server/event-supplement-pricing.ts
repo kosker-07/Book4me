@@ -34,7 +34,7 @@ export function roomSupplementTotal(
   if (supp.boardBasis.length > 0 && !supp.boardBasis.includes(board)) return 0;
   let total = supp.adultPrice * adults;
   for (const age of childAges) {
-    total += supp.adultPrice;
+    total += getChildPrice(supp.childPrices, age);
   }
   return total;
 }
