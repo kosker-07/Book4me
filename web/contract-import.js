@@ -35,6 +35,30 @@ function termsForm(){
   return {box,value};
 }
 
+function combinationRows(room){
+  const prices=room.prices||[];
+  if(!prices.length)return [];
+  const row=node('tr'),heading=node('td');
+  heading.colSpan=8;row.dataset.testid='cp-room';
+  const name=node('strong',room.roomType||room.name);
+  const toggle=node('button',t('ci.showCombinationPrices'),'muted small');toggle.type='button';
+  toggle.setAttribute('aria-expanded','false');heading.append(name,' ',toggle);row.append(heading);
+  const detail=node('tr'),container=node('td');detail.hidden=true;detail.dataset.testid='cp-room-prices';container.colSpan=8;
+  toggle.onclick=()=>{detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};
+  const table=node('table',undefined,'list'),head=node('thead'),labels=node('tr');
+  for(const key of ['ci.pricePeriod','ci.priceCombination','ci.priceAmount','ci.priceSource'])labels.append(node('th',t(key)));
+  head.append(labels);const body=node('tbody');table.append(head,body);
+  for(const p of prices){
+    const tr=node('tr');tr.dataset.testid='cp-price';
+    const amount=node('td',p.amount+(p.currency?' '+p.currency:' · '+t('ci.priceCurrencyMissing')));
+    amount.dataset.testid='cp-amount';amount.dataset.amount=String(p.amount);amount.dataset.currency=p.currency||'';
+    if(!p.currency)amount.dataset.currencyMissing='true';
+    const source=node('td',p.source.sheet+'!'+p.source.cell);source.dataset.testid='cp-src';
+    tr.append(node('td',dateTR(p.from)+' – '+dateTR(p.to)),node('td',p.combination.label),amount,source);body.append(tr);
+  }
+  container.append(table);detail.append(container);return [row,detail];
+}
+
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
   const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
@@ -50,7 +74,7 @@ function previewTable(hotels,checks){
     if(h.warnings.length)issues.append(node('div',h.warnings.length+' uyarı','muted small'));
     if(!h.errors.length&&!h.warnings.length)issues.append(node('span','Sorun yok','chip'));
     tr.append(issues);body.append(tr);
-    for(const r of h.rooms){const rr=node('tr','', 'small');rr.append(node('td'),node('td','↳ '+r.name,'muted'),node('td'),node('td'),node('td'),node('td'),node('td',r.nights),node('td',r.minPrice+' – '+r.maxPrice),node('td',dateTR(r.firstNight)+' → '+dateTR(r.lastNight),'muted'));body.append(rr)}
+    for(const r of h.rooms){const rr=node('tr','', 'small');rr.append(node('td'),node('td','↳ '+r.name,'muted'),node('td'),node('td'),node('td'),node('td'),node('td',r.nights),node('td',r.minPrice+' – '+r.maxPrice),node('td',dateTR(r.firstNight)+' → '+dateTR(r.lastNight),'muted'));body.append(rr,...combinationRows(r))}
   }
   table.append(body);wrap.append(table);return wrap;
 }
@@ -66,34 +90,115 @@ export async function contractImport(ctx){
   owner.append(node('span',ownerLabel+': '),node('strong',platform?'BED4BOOK':ownDmc));form.append(owner);
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
-  const result=node('div');
+  const result=node('div');result.dataset.testid='import-preview-result';
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
     go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }
 
+function importResolutions(ctx,data,onChange){
+  const {api,message}=ctx;
+  const panel=node('section');panel.dataset.testid='import-resolutions';
+  const items=node('div');let pending=false;
+  let unread=data.unread||[],questions=data.questions||[];
+  const open=()=>unread.some(row=>row.resolution==null)||questions.some(row=>row.answer==null);
+  const draw=()=>{
+    panel.hidden=!unread.length&&!questions.length;
+    items.replaceChildren();
+    const unresolved=[],answers=[];
+    for (const row of unread){
+      const id=row.id||row.sheet+'!'+row.cell;
+      const field=select(row.sheet+'!'+row.cell+' · '+(row.value??''),'unread',[
+        ['',t('l10n.select')],['info',t('ci.unreadInfo')],['not_loaded',t('ci.unreadNotLoaded')]
+      ],row.resolution||'');
+      field.i.dataset.testid='import-unread-resolution';field.i.disabled=row.resolution!=null;
+      if(!field.i.disabled)unresolved.push({id,field:field.i});
+      items.append(field.l);
+    }
+    for(const row of questions){
+      const id=row.id||row.sheet+'!'+row.cell, label=row.sheet+'!'+row.cell+' · '+(row.message||row.code);
+      const field=row.choices?.length?select(label,'answer',[['',t('l10n.select')],...row.choices.map(v=>[v,v])],row.answer||''):
+        input(label,'answer','text',row.answer||'',{maxlength:'500',...(row.answerType==='date_range'?{placeholder:'2027-04-01..2027-04-03'}:{})});
+      field.i.dataset.testid='import-question-answer';field.i.disabled=row.answer!=null;
+      if(!field.i.disabled)answers.push({id,field:field.i});
+      items.append(field.l);
+    }
+    const apply=node('button',t('ci.saveResolutions'),'primary');
+    apply.type='button';apply.dataset.testid='import-save-resolutions';
+    const update=()=>{apply.disabled=pending||![...unresolved,...answers].some(row=>row.field.value.trim());};
+    items.oninput=update;items.onchange=update;
+    if(open())items.append(apply);
+    update();
+    apply.onclick=async()=>{
+      if(apply.disabled)return;
+      pending=true;update();onChange();
+      try{
+        const next=await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/resolve',{method:'PATCH',body:{
+          unread:unresolved.filter(x=>x.field.value).map(x=>({id:x.id,resolution:x.field.value})),
+          questions:answers.filter(x=>x.field.value.trim()).map(x=>({id:x.id,answer:x.field.value.trim()}))
+        }});
+        // Missing response fields never unlock final confirmation.
+        if(!Array.isArray(next.unread)||!Array.isArray(next.questions))throw new Error(t('ci.unresolved'));
+        unread=next.unread;questions=next.questions;
+        pending=false;draw();message('');
+      }catch(e){say(ctx,e)}finally{pending=false;update();onChange()}
+    };
+  };
+  panel.append(node('h3',t('ci.resolutionTitle')),node('p',t('ci.unresolved'),'muted small'),items);
+  draw();
+  return {panel,blocked:()=>pending||open()};
+}
+
 function showPreview(ctx,root,data){
+  root.dataset.importId=data.importId;
   const {card,btn,api,message}=ctx,checks=[];
   const skipped=data.skipped?.length?node('p','Okunmayan sayfalar: '+data.skipped.map(s=>s.sheet).join(', '),'muted small'):node('span');
   const terms=termsForm();
-  const anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
+  let saving=false;
+  const capacities=node('section'), capacityRows=[];
+  capacities.dataset.testid='import-capacities';
+  for(const hotel of data.hotels){
+    for(const room of hotel.rooms){
+      if(room.capacity||!room.nights)continue;
+      const fields=[input(t('ci.adults'),'adults','number','',{min:'1',max:'14',step:'1'}),
+        input(t('ci.children'),'children','number','',{min:'0',max:'10',step:'1'}),
+        input(t('ci.infants'),'infants','number','',{min:'0',max:'10',step:'1'})];
+      const row=node('div');row.append(node('p',hotel.name+' / '+room.name),...fields.map(f=>f.l));
+      capacities.append(row);capacityRows.push({hotel:hotel.index,name:room.name,hotelName:hotel.name,fields,row});
+    }
+  }
+  const selected=()=>checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));
+  const selectedCaps=()=>capacityRows.filter(c=>selected().includes(c.hotel));
+  const invalidCapacity=c=>c.fields.some(f=>!f.i.value||!f.i.checkValidity());
+  const blocked=()=>saving||resolutions.blocked()||!selected().length||selectedCaps().some(invalidCapacity);
+  const sync=()=>{
+    capacities.hidden=!selectedCaps().length;
+    for(const cap of capacityRows)cap.row.hidden=!selected().includes(cap.hotel);
+    save.disabled=blocked();approve.disabled=blocked();
+  };
+  const resolutions=importResolutions(ctx,data,sync);
+  capacities.oninput=sync;
+  let anomalies=Array.isArray(data.priceAnomalies)?data.priceAnomalies:[];
   let reviewRequired=data.priceReview?.state==='required';
   let reviewed=data.priceReview?.state==='approved';
   const review=node('div');
   const approve=btn(t('ci.approvePriceReview'),async()=>{
-    approve.disabled=true;
+    if(blocked())return;
+    saving=true;sync();
     try{
       await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{approve:true}});
       reviewRequired=false;
       reviewed=true;
       approve.hidden=true;
       message('');
-      save.click();
-    }catch(e){say(ctx,e)}finally{approve.disabled=false}
+    }catch(e){say(ctx,e)}finally{saving=false;sync()}
+    if(reviewed)save.click();
   },false,'import-price-review-approve');
   approve.hidden=!reviewRequired;
-  if(anomalies.length){
+  const renderReview=()=>{
+    review.replaceChildren();
+    if(!anomalies.length)return;
     review.dataset.testid='import-price-review';
     review.append(node('p',t('ci.priceReviewWarning'),'danger'));
     const list=node('ul');
@@ -101,26 +206,36 @@ function showPreview(ctx,root,data){
       const p=a.price;
       const reference=t(a.method==='approved'?'ci.priceReviewPrior':'ci.priceReviewPeers');
       const examples=a.examples.map(x=>x.room+' '+x.cell.amount+' '+x.cell.currency+' ('+x.cell.source.sheet+'!'+x.cell.source.cell+')').join(', ');
-      list.append(node('li',a.hotel+' / '+a.room+' · '+p.from+' → '+p.to+' · '+p.combination.label+' · '+p.source.sheet+'!'+p.source.cell+
+      list.append(node('li',a.hotel+' / '+a.room+' · '+p.from+' → '+p.to+' · '+p.combination.label+' · '+p.source.sheet+'!'+p.source.cell+(p.reviewAnswerId?' · '+t('ci.enteredAmount'):'')+
         ' · '+p.amount+' '+p.currency+' / '+reference+' '+a.reference+' '+p.currency+' ('+a.deviationPercent+'%) · '+examples));
     }
     review.append(list,approve);
-  }
-  const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
-    save.disabled=true;try{
+  };
+  renderReview();
+  const save=btn('Onayla ve kaydet',async()=>{const hotels=selected();if(blocked())return;
+    const capacities=selectedCaps().map(c=>({hotel:c.hotelName,name:c.name,...Object.fromEntries(c.fields.map(f=>[f.i.name,Number(f.i.value)]))}));
+    saving=true;sync();try{
       if(!reviewed && anomalies.some(a=>hotels.includes(a.hotelIndex))){
         const request=await api('/api/contracts/import/'+encodeURIComponent(data.importId)+'/price-review',{method:'POST',body:{request:true}});
         reviewed=request.priceReview?.state==='approved';
         if(!reviewed){reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));return}
       }
-      const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
+      const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels,capacities}});
       const result=done(r);result.append(originalLink(data.importId));root.replaceChildren(card(t('ci.saved'),result));message('')}catch(e){
       if(e.code==='CONTRACT_PRICE_REVIEW_REQUIRED'||e.message==='CONTRACT_PRICE_REVIEW_REQUIRED'){
-        reviewRequired=true;approve.hidden=false;message(t('ci.priceReviewWarning'));
+        reviewRequired=true;reviewed=false;
+        try{
+          const refreshed=await api('/api/contracts/import/'+encodeURIComponent(data.importId));
+          anomalies=Array.isArray(refreshed.priceAnomalies)?refreshed.priceAnomalies:[];
+          renderReview();approve.hidden=anomalies.length===0;
+          message(t('ci.priceReviewWarning'));
+        }catch(readError){say(ctx,readError)}
       }else say(ctx,e);
-    }finally{save.disabled=false}},true,'import-confirm');
-  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped,originalLink(data.importId),review);return d})()),
-    card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
+    }finally{saving=false;sync()}},true,'import-confirm');
+  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped,originalLink(data.importId),resolutions.panel,review);return d})()),
+    card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,capacities,save);return d})()));
+  for(const control of checks)control.onchange=sync;
+  sync();
 }
 
 function done(r){

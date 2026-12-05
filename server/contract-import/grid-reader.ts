@@ -16,7 +16,7 @@ export type GridPeriod = GridDateRange & {
   acceptsDatedAllotment?: boolean;
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
-export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource };
+export type ContractPriceCell = GridDateRange & { combination: { label: string }; amount: string; currency: string; source: GridSource; reviewAnswerId?: string };
 export type CapacityEvidence = { rule: GridSource; priceCells: GridSource[] };
 export type ContractRoomHeader = { roomCount: number | null; size: number | null; source: GridSource; capacityEvidence?: CapacityEvidence };
 export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null;
